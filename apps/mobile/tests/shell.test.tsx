@@ -15,13 +15,13 @@ import {
 } from "expo-router/testing-library";
 import { router } from "expo-router";
 import { AppState } from "react-native";
-import DateTimePicker from "react-native-ui-datepicker";
 import { currentMonth, monthRange } from "../src/dashboard-data";
 import { parsePreviewState } from "../src/navigation";
 import { localDate } from "../src/entry-data";
 import {
   chooseAccountOpeningDate,
-  chooseTransactionDate
+  chooseTransactionDate,
+  emitCalendarChange
 } from "./date-picker-fixtures";
 import * as sessionModule from "../src/session";
 import * as runtime from "../src/auth/runtime";
@@ -43,9 +43,9 @@ beforeEach(() => {
 });
 
 async function openShell(initialUrl = "/") {
-  const rendering = renderRouter("./src/app", { initialUrl });
+  // RNTL v14 renders inside its own act(); nesting it in another act overlaps.
+  shell = await renderRouter("./src/app", { initialUrl });
   await act(async () => {
-    shell = await rendering;
     await Promise.resolve();
   });
   return shell;
@@ -60,7 +60,7 @@ async function press(name: string) {
 
 async function tap(element: Parameters<typeof fireEvent.press>[0]) {
   await act(async () => {
-    fireEvent.press(element);
+    await fireEvent.press(element);
   });
 }
 
@@ -73,7 +73,7 @@ async function navigate(action: () => void) {
 
 async function field(label: string, value: string) {
   await act(async () => {
-    fireEvent.changeText(screen.getByLabelText(label), value);
+    await fireEvent.changeText(screen.getByLabelText(label), value);
   });
 }
 
@@ -908,13 +908,13 @@ describe("session navigation", () => {
           name: "Exit demo and return to sign in"
         })
       ).toBeNull();
-      fireEvent(avatar, "hoverIn");
+      await fireEvent(avatar, "hoverIn");
       expect(screen.getByRole("link", { name: "Accounts" })).toBeVisible();
       expect(screen.queryByRole("link", { name: "Profile" })).toBeNull();
       expect(
         screen.getByRole("button", { name: "Exit demo and return to sign in" })
       ).toBeVisible();
-      fireEvent(avatar, "hoverOut");
+      await fireEvent(avatar, "hoverOut");
       expect(screen.queryByRole("link", { name: "Accounts" })).toBeNull();
     }
     await press("User menu");
@@ -965,7 +965,7 @@ describe("session navigation", () => {
       `Date range: ${monthRange(currentMonth()).from} – ${monthRange(currentMonth()).to}`
     );
     await act(async () =>
-      fireEvent(screen.UNSAFE_getByType(DateTimePicker), "change", {
+      emitCalendarChange({
         startDate: "2024-02-01",
         endDate: "2024-02-29"
       })
@@ -1064,7 +1064,7 @@ describe("session navigation", () => {
       `Date range: ${monthRange(currentMonth()).from} – ${monthRange(currentMonth()).to}`
     );
     await act(async () =>
-      fireEvent(screen.UNSAFE_getByType(DateTimePicker), "change", {
+      emitCalendarChange({
         startDate: `${currentMonth()}-02`,
         endDate: `${currentMonth()}-02`
       })

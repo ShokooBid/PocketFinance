@@ -36,7 +36,7 @@ async function setup() {
 }
 it("refreshes both detail balances after a whole-transfer edit and prevents double deletion", async () => {
   const { accounts, transfers, row, from, to } = await setup();
-  const hook = renderHook(() =>
+  const hook = await renderHook(() =>
     useTransferManagement({
       source: transfers,
       accounts,
@@ -67,9 +67,9 @@ it("refreshes both detail balances after a whole-transfer edit and prevents doub
       await gate.promise;
       await realRemove(id);
     });
-  act(() => hook.result.current.askDelete(hook.result.current.rows[0]!));
+  await act(() => hook.result.current.askDelete(hook.result.current.rows[0]!));
   let deleting!: Promise<void>;
-  act(() => {
+  await act(() => {
     deleting = hook.result.current.remove();
     void hook.result.current.remove();
   });
@@ -92,7 +92,7 @@ it("reconciles a lost delete response through an explicit read without another d
       await realRemove(id);
       throw new ClientFailure("network");
     });
-  const hook = renderHook(() =>
+  const hook = await renderHook(() =>
     useTransferManagement({
       source: transfers,
       accounts,
@@ -103,12 +103,12 @@ it("reconciles a lost delete response through an explicit read without another d
   );
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
-  act(() => hook.result.current.askDelete(row));
+  await act(() => hook.result.current.askDelete(row));
   await act(async () => {
     await hook.result.current.remove();
   });
   expect(hook.result.current.uncertain).toBe(true);
-  act(() => hook.result.current.cancelDelete());
+  await act(() => hook.result.current.cancelDelete());
   expect(hook.result.current.deleting?.id).toBe(row.id);
   await act(async () => {
     await hook.result.current.reviewDelete();
@@ -126,7 +126,7 @@ it("ignores an older detail read that finishes after an edit notification", asyn
     .spyOn(transfers, "get")
     .mockImplementationOnce(() => stale.promise)
     .mockImplementation(realGet);
-  const hook = renderHook(() =>
+  const hook = await renderHook(() =>
     useTransferManagement({
       source: transfers,
       accounts,
@@ -150,7 +150,7 @@ it("retains loaded rows when a cursor does not advance", async () => {
   const list = jest
     .spyOn(transfers, "list")
     .mockResolvedValue({ items: [row], nextCursor: `${row.date}_${row.id}` });
-  const hook = renderHook(() =>
+  const hook = await renderHook(() =>
     useTransferManagement({ source: transfers, accounts, onEdit: () => {} })
   );
   await waitFor(() => expect(hook.result.current.ready).toBe(true));

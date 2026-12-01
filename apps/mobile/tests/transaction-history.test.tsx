@@ -32,7 +32,7 @@ const row = (n: number, date = "2026-10-01"): Transaction => ({
 });
 async function press(name: string) {
   await act(async () => {
-    fireEvent.press(screen.getByRole("button", { name }));
+    await fireEvent.press(screen.getByRole("button", { name }));
   });
 }
 async function fixture(count = 3) {
@@ -68,7 +68,7 @@ async function open(
 ) {
   const onAdd = jest.fn();
   const onEdit = jest.fn<(transaction: Transaction) => void>();
-  render(
+  await render(
     <TransactionManagement
       onEdit={onEdit}
       onAdd={onAdd}

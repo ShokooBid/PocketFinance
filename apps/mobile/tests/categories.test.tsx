@@ -88,7 +88,7 @@ async function name(value: string) {
   });
 }
 async function open(source = createDemoCategorySource({ catalog: false })) {
-  render(<CategoryManagement source={source} />);
+  await render(<CategoryManagement source={source} />);
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Add category" })).toBeVisible()
   );
@@ -280,7 +280,7 @@ describe("category management", () => {
         throw new Error("private diagnostic");
       }
     };
-    render(<CategoryManagement source={source} />);
+    await render(<CategoryManagement source={source} />);
     await waitFor(() =>
       expect(screen.getByText("Categories unavailable")).toBeVisible()
     );

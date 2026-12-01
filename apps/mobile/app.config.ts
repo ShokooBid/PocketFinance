@@ -8,7 +8,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   return {
     ...config,
     name: "PocketFinance",
-    slug: "pocketfinance",
+    slug: "pocket-finance",
     android: { ...config.android, package: "com.shokoobid.pocketfinance" },
     ios: { ...config.ios, bundleIdentifier: "com.shokoobid.pocketfinance" },
     plugins: [
