@@ -19,6 +19,8 @@ const environmentSchema = z.object({
       );
     }),
   CHALLENGE_TTL_SECONDS: seconds.max(600).default(300),
+  // A session unused for this many days stops working (inactivity expiry).
+  SESSION_IDLE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   GOOGLE_CLIENT_IDS: z.string().default(""),
   GOOGLE_PRESENTER_IDS: z.string().default(""),
   CORS_ORIGINS: z.string().default("")
@@ -64,6 +66,7 @@ export function readConfig(environment: Record<string, string | undefined>) {
       Buffer.from(value.ACCESS_TOKEN_SECRET, "base64url")
     ),
     challengeSeconds: value.CHALLENGE_TTL_SECONDS,
+    sessionIdleMs: value.SESSION_IDLE_DAYS * 86_400_000,
     googleAudiences: split(value.GOOGLE_CLIENT_IDS),
     googlePresenters: split(value.GOOGLE_PRESENTER_IDS),
     origins

@@ -10,6 +10,7 @@ import {
   tokenHash
 } from "./crypto.js";
 import type { GoogleVerifier } from "./google.js";
+import { idleCutoff, sessionActivity } from "./session-policy.js";
 
 type Transaction = Prisma.TransactionClient;
 export type Principal = { userId: string; sessionId: string };
@@ -25,7 +26,9 @@ const uniqueFailure = (error: unknown) =>
   error.code === "P2002";
 
 // A session is one signed-in device. It stays valid until logout, logout on
-// all devices, or the user being disabled; there is no refresh or expiry.
+// all devices, the user being disabled, or SESSION_IDLE_DAYS without use.
+// Session rows are removed with deleteMany/updateMany: parallel requests and
+// logout can remove a row first, and the single-row methods would then throw.
 export async function createAuthService(
   db: PrismaClient,
   config: Config,
@@ -48,9 +51,23 @@ export async function createAuthService(
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
     const user = await tx.user.findUniqueOrThrow({ where: { id: userId } });
     if (user.disabledAt) throw invalidCredentials();
+    const now = clock();
+    // Sign-in is the cleanup point for this user's idle sessions; no job runs.
+    await tx.session.deleteMany({
+      where: {
+        userId,
+        lastUsedAt: { lte: idleCutoff(now, config.sessionIdleMs) }
+      }
+    });
     const token = randomToken();
+    // Both timestamps come from the service clock, never the database's.
     await tx.session.create({
-      data: { userId, tokenHash: tokenHash(token), createdAt: clock() }
+      data: {
+        userId,
+        tokenHash: tokenHash(token),
+        createdAt: now,
+        lastUsedAt: now
+      }
     });
     return { accessToken: token, tokenType: "Bearer" as const };
   }
@@ -62,6 +79,21 @@ export async function createAuthService(
       include: { user: { select: { disabledAt: true } } }
     });
     if (!session || session.user.disabledAt) throw invalidCredentials();
+    const now = clock();
+    const activity = sessionActivity(
+      session.lastUsedAt,
+      now,
+      config.sessionIdleMs
+    );
+    if (activity === "expired") {
+      await db.session.deleteMany({ where: { id: session.id } });
+      throw invalidCredentials();
+    }
+    if (activity === "touch")
+      await db.session.updateMany({
+        where: { id: session.id },
+        data: { lastUsedAt: now }
+      });
     return { userId: session.userId, sessionId: session.id };
   }
 

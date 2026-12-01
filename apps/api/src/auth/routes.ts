@@ -48,7 +48,8 @@ const googleInput = z.strictObject({
   nonce: z.string().regex(nonceFormat),
   idToken: z.string().min(1).max(16384)
 });
-// One opaque bearer token per device. It is valid until logout.
+// One opaque bearer token per device. It is valid until logout or
+// SESSION_IDLE_DAYS without use.
 const tokens = z.object({
   accessToken: z.string(),
   tokenType: z.literal("Bearer")

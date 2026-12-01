@@ -7,7 +7,7 @@ export const credentialsSchema = z.object({
   accessToken: sessionToken,
   tokenType: z.literal("Bearer")
 });
-// One device credential, valid until sign-out. Version 1 (refresh-token era)
+// One device credential, valid until sign-out or 30 days without use. Version 1 (refresh-token era)
 // entries fail this schema and are discarded, so users sign in once more.
 export const storedSessionSchema = z.object({
   version: z.literal(2),
