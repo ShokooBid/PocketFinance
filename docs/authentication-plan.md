@@ -1,4 +1,4 @@
-# Authentication plan: email/password, Google, and sessions until sign-out
+# Authentication plan: email/password, Google, and device sessions
 
 Accepted on 2026-10-19 at the user's request and implemented in Issues #7, #11
 and #16. **Simplified on 2026-11-25**
@@ -6,7 +6,9 @@ and #16. **Simplified on 2026-11-25**
 original JWT + rotating refresh-token design, Google linking and
 reauthentication were replaced by one opaque session token per device. The
 section [Why the design was simplified](#why-the-design-was-simplified) records
-the trade-off. See the [development guide](../DEVELOPMENT.md) for configuration
+the trade-off. **Amended on 2026-11-30**
+([#151](https://github.com/ShokooBid/PocketFinance/issues/151)): sessions now
+end after 30 days without use. See the [development guide](../DEVELOPMENT.md) for configuration
 and verification, and the [API source](../apps/api/src/openapi.ts) for routes.
 
 The avatar menu offers **Accounts** and **Sign out** or **Exit demo**
@@ -25,9 +27,10 @@ with Google appears on both, only in builds where Google is configured, and
 finds or creates the account. After registration, finance setup (currency, then
 first account) completes onboarding. Both methods lead to the same
 PocketFinance account model and session mechanism. A signed-in device
-**stays signed in until the user signs out**: closing/reopening the app restores
-the session with no renewal step. Sign-out on another device ("all devices"), a
-disabled account, or missing secure credentials require signing in again.
+**stays signed in until the user signs out**, as long as it is used at least
+once every 30 days: closing/reopening the app restores the session with no
+renewal step. Sign-out on another device ("all devices"), a disabled account,
+30 days without use, or missing secure credentials require signing in again.
 Google cancellation leaves the sign-in screen usable; provider failure does not
 disable email/password. Biometric app lock, MFA, password recovery, automatic
 account merging, linking a second login method and unlinking remain separate work.
@@ -37,7 +40,7 @@ account merging, linking a second login method and unlinking remain separate wor
 | Model | Meaning and invariant |
 | --- | --- |
 | `User` | Stable owner of finance data. `passwordHash` is null for Google-only users. `googleSubject` is Google's verified `sub`, unique and nonblank when set; it is never an email or client value. `emailVerifiedAt` records verified contact email; `disabledAt` blocks every session immediately. |
-| `Session` | One signed-in device: `userId`, a unique SHA-256 hex `tokenHash`, `createdAt`. There is no expiry; deleting the row is revocation. |
+| `Session` | One signed-in device: `userId`, a unique SHA-256 hex `tokenHash`, `createdAt`, `lastUsedAt`. It expires after `SESSION_IDLE_DAYS` without use; deleting the row is revocation. |
 
 Password hashes use Argon2id. Session tokens have 256 bits of cryptographically
 random entropy, so a SHA-256 hash supports lookup without storing the bearer
@@ -98,9 +101,16 @@ Every protected request hashes the bearer token and loads the session with its
 user in one lookup, rejecting a missing session or disabled user. Responses are
 the same generic 401 for every failure.
 
+**Inactivity expiry (#151).** A session whose `lastUsedAt` is
+`SESSION_IDLE_DAYS` (default 30, 1–365) or more in the past is deleted and the
+request gets the same 401. Otherwise `lastUsedAt` is touched (set to now; the
+token never changes) when it is more than an hour old, so most requests do not
+write. Timestamps come from the
+service clock. The rule lives in `api/src/auth/session-policy.ts`.
+
 `POST /v1/auth/logout` deletes the current session, or all of the user's
-sessions with `{ "allSessions": true }`. Revocation is immediate and nothing is
-left behind, so no cleanup job exists. Raw tokens, authorization headers and
+sessions with `{ "allSessions": true }`. Revocation is immediate. Each sign-in
+deletes that user's expired sessions, so no cleanup job exists. Raw tokens, authorization headers and
 Google proofs never belong in logs.
 
 The mobile app stores `{ version: 2, token }` in Expo SecureStore
@@ -131,9 +141,10 @@ Kept: hashed storage, instant server-side revocation (per device and all devices
 disabled-account blocking, owner scoping, generic errors and Google verification.
 Given up, deliberately:
 
-- **Stolen token theft detection.** A copied token works until sign-out; there is
-  no rotation to reveal reuse. Mitigation: SecureStore device-only storage, HTTPS,
-  and remote all-device sign-out.
+- **Stolen token theft detection.** A copied token works until sign-out or 30
+  days without use; there is no rotation to reveal reuse. Mitigation: SecureStore
+  device-only storage, HTTPS, inactivity expiry (#151) and remote all-device
+  sign-out.
 - **Single-use Google nonces.** A captured ID token could be replayed within the
   nonce window; it still requires a valid Google signature for this app.
 - **Google linking and reauthentication.** Password users cannot add Google later.
@@ -173,6 +184,7 @@ qualifying alternative before submission.
 | [#16](https://github.com/ShokooBid/PocketFinance/issues/16) | Current/all-device logout and accurate privacy statements (linking later removed). |
 | [#20](https://github.com/ShokooBid/PocketFinance/issues/20) / [#21](https://github.com/ShokooBid/PocketFinance/issues/21) | API and mobile auth tests. |
 | [#22](https://github.com/ShokooBid/PocketFinance/issues/22) | Physical-device and iOS login-policy review. |
+| [#151](https://github.com/ShokooBid/PocketFinance/issues/151) | Session expiry after 30 days without use. |
 
 Tests use only synthetic subjects and token hashes; CI never contacts Google or
 needs real credentials. Provider verification uses local signed fixtures; manual

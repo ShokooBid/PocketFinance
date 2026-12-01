@@ -19,7 +19,8 @@ type SessionState =
   | { status: "authenticated"; user: User; generation: number };
 
 // One opaque device token, valid until sign-out. Any 401 means the server
-// revoked it (logout elsewhere or a disabled account), so the device signs out.
+// revoked it (logout elsewhere, a disabled account, or 30 days without use),
+// so the device signs out.
 export function createSessionController(
   store: CredentialStore,
   transport: Transport,

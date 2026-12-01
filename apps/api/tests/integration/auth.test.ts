@@ -85,6 +85,25 @@ async function googleProof(
 const me = (token: string) =>
   app.inject({ url: "/v1/me", headers: bearer(token) });
 const userId = async (token: string) => (await me(token)).json().id as string;
+const day = 86_400_000;
+const lastUsedAt = async (token: string) =>
+  (
+    await db.session.findUniqueOrThrow({
+      where: { tokenHash: tokenHash(token) }
+    })
+  ).lastUsedAt.getTime();
+// Runs work with a movable service clock and always restores it afterwards.
+// go(ms) sets the clock to ms after the moment travel started.
+async function travel(work: (go: (ms: number) => void) => Promise<void>) {
+  const startedAt = now;
+  try {
+    await work((ms) => {
+      now = new Date(startedAt.getTime() + ms);
+    });
+  } finally {
+    now = startedAt;
+  }
+}
 
 describe("password sign-in and opaque sessions", () => {
   it("normalizes email, hashes the password and stores only the session token hash", async () => {
@@ -177,15 +196,70 @@ describe("password sign-in and opaque sessions", () => {
       ).toBe(401);
     expect((await me(token)).statusCode).toBe(200);
   });
-  it("keeps a session valid until sign-out, even after a year without use", async () => {
-    const startedAt = now;
-    const { token } = await register();
-    try {
-      now = new Date(startedAt.getTime() + 400 * 86_400_000);
+  it("keeps a session used within 30 days and touches its last use", async () => {
+    await travel(async (go) => {
+      const { token } = await register();
+      go(29 * day);
       expect((await me(token)).statusCode).toBe(200);
-    } finally {
-      now = startedAt;
-    }
+      expect(await lastUsedAt(token)).toBe(now.getTime());
+    });
+  });
+  it("rejects and deletes a session after 30 days without use", async () => {
+    await travel(async (go) => {
+      const { token } = await register();
+      go(30 * day + 1000);
+      expect((await me(token)).statusCode).toBe(401);
+      expect(
+        await db.session.count({ where: { tokenHash: tokenHash(token) } })
+      ).toBe(0);
+    });
+  });
+  it("measures inactivity from last use, so regular use outlives 30 days", async () => {
+    await travel(async (go) => {
+      const { token } = await register();
+      go(20 * day);
+      expect((await me(token)).statusCode).toBe(200);
+      go(45 * day);
+      expect((await me(token)).statusCode).toBe(200);
+    });
+  });
+  it("writes last use at most once an hour", async () => {
+    await travel(async (go) => {
+      const { token } = await register();
+      const issuedAt = now.getTime();
+      go(30 * 60_000);
+      expect((await me(token)).statusCode).toBe(200);
+      expect(await lastUsedAt(token)).toBe(issuedAt);
+      go(61 * 60_000);
+      expect((await me(token)).statusCode).toBe(200);
+      expect(await lastUsedAt(token)).toBe(now.getTime());
+    });
+  });
+  it("answers parallel requests with an expired session with 401, never 500", async () => {
+    await travel(async (go) => {
+      const { token } = await register();
+      go(31 * day);
+      const responses = await Promise.all([me(token), me(token), me(token)]);
+      expect(responses.map((response) => response.statusCode)).toEqual([
+        401, 401, 401
+      ]);
+    });
+  });
+  it("removes only the signing-in user's expired sessions at sign-in", async () => {
+    await travel(async (go) => {
+      const first = await register();
+      const other = await register();
+      go(31 * day);
+      const login = await post("login", { email: first.email, password });
+      expect(login.statusCode, login.body).toBe(200);
+      expect(
+        await db.session.count({ where: { tokenHash: tokenHash(first.token) } })
+      ).toBe(0);
+      expect(
+        await db.session.count({ where: { tokenHash: tokenHash(other.token) } })
+      ).toBe(1);
+      expect((await me(login.json<Tokens>().accessToken)).statusCode).toBe(200);
+    });
   });
   it("logs out the current or all devices by deleting sessions, without affecting another user", async () => {
     const first = await register();

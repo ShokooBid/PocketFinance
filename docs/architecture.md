@@ -208,8 +208,9 @@ and [verification record](mobile-redesign/verification.md#issue-117-overview-rep
   nonce. Matching email addresses never link or merge accounts, and there is no
   linking flow (removed 2026-11-25).
 - A session is one opaque random token per device, stored server-side only as a
-  hash, valid until sign-out (this device or all devices) or the user is
-  disabled. There is no refresh or expiry; closing the app does not end the
+  hash, valid until sign-out (this device or all devices), the user is
+  disabled, or `SESSION_IDLE_DAYS` (default 30) pass without use (#151). There
+  is no refresh or rotation; closing the app does not end the
   session. The trade-off is recorded in the authentication plan.
 - Mobile tokens live only in platform-secure storage, never ordinary async/local
   storage, source control, analytics payloads, screenshots, or logs.

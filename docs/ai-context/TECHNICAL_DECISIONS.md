@@ -61,9 +61,11 @@ change needs an issue and a doc update, as
 - **Email/password plus Google, one opaque session per device (simplified
   2026-11-25).** Passwords use Argon2 (`argon2`). Sign-in returns a random
   256-bit token stored only as a SHA-256 hash in `Session`; it stays valid until
-  logout (this device or all devices) or the user is disabled. There are no JWTs,
-  refresh tokens, rotation or expiry: the product requirement is "signed in until
-  sign-out". Accepted trade-off: no stolen-token reuse detection. Source:
+  logout (this device or all devices), the user is disabled, or
+  `SESSION_IDLE_DAYS` (default 30) pass without use (#151). There are no JWTs,
+  refresh tokens or rotation: the product requirement is "signed in until
+  sign-out", bounded by inactivity. `lastUsedAt` is touched at most hourly.
+  Accepted trade-off: no stolen-token reuse detection. Source:
   authentication-plan.md "Why the design was simplified".
 - **Google identity is keyed by `sub`, never by email.** `User.googleSubject`
   holds it. Accounts with matching emails are never merged, and there is no

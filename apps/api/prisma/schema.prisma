@@ -80,14 +80,17 @@ model Account {
   @@index([userId, archivedAt, id])
 }
 
-// One signed-in device. The row lives until logout; deleting it revokes the
-// device immediately. Only the SHA-256 of the opaque bearer token is stored.
+// One signed-in device. The row lives until logout or SESSION_IDLE_DAYS
+// without use; deleting it revokes the device immediately. Only the SHA-256 of
+// the opaque bearer token is stored.
 model Session {
-  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  userId    String   @db.Uuid
-  tokenHash String   @unique @db.VarChar(64)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String   @db.Uuid
+  tokenHash  String   @unique @db.VarChar(64)
+  createdAt  DateTime @default(now()) @db.Timestamptz(3)
+  // Touched (set to now) at most hourly by authentication; drives inactivity expiry.
+  lastUsedAt DateTime @default(now()) @db.Timestamptz(3)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@index([userId])
 }

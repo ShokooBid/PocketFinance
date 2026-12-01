@@ -540,6 +540,24 @@ describe("authenticated mobile category flow", () => {
       "GET /v1/categories"
     ]);
   });
+  it("signs out and clears credentials after 30 days without use", async () => {
+    const d = device();
+    await d.controller.restore();
+    await d.controller.signIn(
+      "register",
+      `${randomUUID()}@example.invalid`,
+      "synthetic mobile passphrase"
+    );
+    expect(d.disk()).not.toBeNull();
+    clock += 31 * 86_400_000;
+    const restored = d.restart();
+    await restored.restore();
+    expect(restored.getSnapshot()).toEqual({
+      status: "signed-out",
+      notice: "Your session ended. Please sign in again."
+    });
+    expect(d.disk()).toBeNull();
+  });
   it("restores after a long idle period, rejects revocation and isolates accounts", async () => {
     const d = device();
     await d.controller.restore();
@@ -551,7 +569,8 @@ describe("authenticated mobile category flow", () => {
     );
     await d.source().create("Alice private category");
     const aliceId = (await d.source().list()).find((row) => !row.isDefault)!.id;
-    clock += 400 * 86_400_000;
+    // Just inside the 30-day inactivity window (#151).
+    clock += 29 * 86_400_000;
     const restored = d.restart();
     await restored.restore();
     expect(restored.getSnapshot().status).toBe("authenticated");

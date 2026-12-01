@@ -25,7 +25,7 @@ tracking and statement import are useful, understandable, and dependable.
 
 - Register, sign in, and sign out from the avatar menu.
 - Support email/password and Google sign-in. A device stays signed in across app
-  restarts until sign-out. Google-only accounts do not require a PocketFinance
+  restarts until sign-out or 30 days without use. Google-only accounts do not require a PocketFinance
   password. Matching email addresses never merge accounts.
 - Restore sessions from secure storage and revoke the current session on logout.
   Revoked sessions require sign-in again.

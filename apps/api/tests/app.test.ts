@@ -344,4 +344,18 @@ describe("Fastify foundation", () => {
         .challengeSeconds
     ).toBe(300);
   });
+  it("defaults session inactivity expiry to 30 days and bounds it to 1-365", () => {
+    const env = {
+      DATABASE_URL: "postgresql://unused:unused@localhost/unused",
+      ACCESS_TOKEN_SECRET: "A".repeat(43)
+    };
+    expect(readConfig(env).sessionIdleMs).toBe(30 * 86_400_000);
+    expect(readConfig({ ...env, SESSION_IDLE_DAYS: "7" }).sessionIdleMs).toBe(
+      7 * 86_400_000
+    );
+    for (const value of ["0", "366", "1.5", "private-idle-value"])
+      expect(() => readConfig({ ...env, SESSION_IDLE_DAYS: value })).toThrow(
+        /^Invalid API configuration\. Check the environment template\.$/
+      );
+  });
 });
