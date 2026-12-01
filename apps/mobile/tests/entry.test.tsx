@@ -91,13 +91,13 @@ afterEach(() => {
 });
 
 async function openEntry() {
-  const hook = renderHook(() => useEntry(), { wrapper: EntryProvider });
+  const hook = await renderHook(() => useEntry(), { wrapper: EntryProvider });
   await waitFor(() => expect(hook.result.current.ready).toBe(true));
   return hook;
 }
 async function fillEntry(entry: Awaited<ReturnType<typeof openEntry>>) {
   const categoryId = (await categories.list())[0]!.id;
-  act(() =>
+  await act(() =>
     entry.result.current.change({
       amount: "12.34",
       note: "Synthetic lunch",
@@ -128,10 +128,10 @@ it("uses the first compatible account without saving a default or replacing a ma
   expect(entry.result.current.dirty).toBe(false);
   expect(setDefault).not.toHaveBeenCalled();
 
-  act(() => entry.result.current.selectAccount(cad.id, rows));
+  await act(() => entry.result.current.selectAccount(cad.id, rows));
   await act(async () => entry.result.current.reload());
   expect(entry.result.current.draft.accountId).toBe(cad.id);
-  entry.unmount();
+  await entry.unmount();
 
   policy.defaultAccountId = cad.id;
   const reopened = await openEntry();
@@ -154,7 +154,7 @@ describe("shared transaction editing", () => {
         const shopping = (await categories.list()).find(
           (row) => row.defaultKey === "shopping"
         )!;
-        act(() =>
+        await act(() =>
           entry.result.current.change({
             amount: "24.00",
             note: "Unfinished new entry",
@@ -165,12 +165,12 @@ describe("shared transaction editing", () => {
       }
       const priorAdd = entry.result.current.draft;
       const current = await source.get(id);
-      act(() => {
+      await act(() => {
         entry.result.current.consumeSaved();
         entry.result.current.editTransaction(current, () => {});
       });
       expect(entry.result.current.editingTransaction?.id).toBe(id);
-      act(() => entry.result.current.change({ amount: "15.00" }));
+      await act(() => entry.result.current.change({ amount: "15.00" }));
       const update = jest.spyOn(source, "update");
       const create = jest.spyOn(source, "create");
       await act(async () => {
@@ -199,7 +199,7 @@ describe("entry category defaults", () => {
     categories.recordPosting?.("saved-income", child);
     const entry = await openEntry();
     expect(entry.result.current.draft.categoryId).toBe(food.id);
-    act(() => entry.result.current.change({ direction: "income" }));
+    await act(() => entry.result.current.change({ direction: "income" }));
     expect(entry.result.current.draft.categoryId).toBe(child);
   });
 
@@ -212,7 +212,7 @@ describe("entry category defaults", () => {
     const entry = await openEntry();
     expect(entry.result.current.draft.categoryId).toBe(food.id);
     expect(entry.result.current.dirty).toBe(false);
-    act(() => {
+    await act(() => {
       entry.result.current.selectCategory(groceries.id, rows);
       entry.result.current.change({ amount: "12.34", date: "2026-11-09" });
     });
@@ -221,14 +221,14 @@ describe("entry category defaults", () => {
     expect(entry.result.current.draft.categoryId).toBe(groceries.id);
     await act(async () => entry.result.current.reload());
     expect(lookup).toHaveBeenCalledTimes(1);
-    entry.unmount();
+    await entry.unmount();
 
     const reopened = await openEntry();
     expect(lookup).toHaveBeenCalledTimes(2);
     expect(reopened.result.current.draft.categoryId).toBe(groceries.id);
-    act(() => reopened.result.current.change({ direction: "income" }));
+    await act(() => reopened.result.current.change({ direction: "income" }));
     expect(reopened.result.current.draft.categoryId).toBe(income.id);
-    act(() => reopened.result.current.change({ direction: "expense" }));
+    await act(() => reopened.result.current.change({ direction: "expense" }));
     expect(reopened.result.current.draft.categoryId).toBe(groceries.id);
   });
 
@@ -237,9 +237,11 @@ describe("entry category defaults", () => {
     const lookup = jest
       .spyOn(categories, "lastUsedCategoryId")
       .mockReturnValueOnce(pending.promise);
-    const entry = renderHook(() => useEntry(), { wrapper: EntryProvider });
+    const entry = await renderHook(() => useEntry(), {
+      wrapper: EntryProvider
+    });
     let refresh!: Promise<void>;
-    act(() => {
+    await act(() => {
       refresh = entry.result.current.reload();
     });
     expect(lookup).toHaveBeenCalledTimes(1);
@@ -260,7 +262,7 @@ describe("entry category defaults", () => {
     const lookup = jest.spyOn(categories, "lastUsedCategoryId");
     const entry = await openEntry();
     for (const category of [shopping, groceries]) {
-      act(() => {
+      await act(() => {
         entry.result.current.selectCategory(category.id, rows);
         entry.result.current.change({ amount: "3.50", date: "2026-11-09" });
       });
@@ -280,19 +282,19 @@ describe("entry category defaults", () => {
     const groceries = rows.find((row) => row.name === "Groceries")!;
     const shopping = rows.find((row) => row.defaultKey === "shopping")!;
     const entry = await openEntry();
-    act(() => {
+    await act(() => {
       entry.result.current.selectCategory(groceries.id, rows);
       entry.result.current.change({ amount: "3.50", date: "2026-11-09" });
     });
     await act(async () => entry.result.current.save());
     const id = entry.result.current.saved!.id;
     const transaction = await source.get(id);
-    act(() => {
+    await act(() => {
       entry.result.current.consumeSaved();
       entry.result.current.editTransaction(transaction, () => {});
     });
     expect(entry.result.current.draft.categoryId).toBe(groceries.id);
-    act(() => {
+    await act(() => {
       entry.result.current.selectCategory(shopping.id, rows);
       entry.result.current.cancelEditing(() => {});
     });
@@ -300,7 +302,7 @@ describe("entry category defaults", () => {
     expect(entry.result.current.draft.categoryId).toBe(groceries.id);
     expect(await categories.lastUsedCategoryId()).toBe(groceries.id);
 
-    act(() => {
+    await act(() => {
       entry.result.current.editTransaction(transaction, () => {});
       entry.result.current.selectCategory(shopping.id, rows);
     });
@@ -325,7 +327,7 @@ describe("entry category defaults", () => {
     const personal = await categories.create("Draft choice");
     const rows = await categories.list();
     const entry = await openEntry();
-    act(() => {
+    await act(() => {
       entry.result.current.selectCategory(personal, rows);
       entry.result.current.change({ amount: "3.50", date: "2026-11-09" });
     });
@@ -384,7 +386,7 @@ describe("session entry coordination", () => {
     const entry = await openEntry();
     await fillEntry(entry);
     let saving!: Promise<void>;
-    act(() => {
+    await act(() => {
       saving = entry.result.current.save();
       void entry.result.current.save();
     });
@@ -432,7 +434,7 @@ describe("session entry coordination", () => {
       await entry.result.current.save();
     });
     expect(entry.result.current.uncertain).toBe(true);
-    act(() => entry.result.current.change({ amount: "999" }));
+    await act(() => entry.result.current.change({ amount: "999" }));
     expect(entry.result.current.draft.amount).toBe("12.34");
     await act(async () => {
       await entry.result.current.reload();
@@ -452,15 +454,15 @@ describe("session entry coordination", () => {
     const entry = await openEntry();
     await fillEntry(entry);
     const before = entry.result.current.draft;
-    act(() =>
+    await act(() =>
       entry.result.current.applyLink({ date: "2024-01-01", currency: "JPY" })
     );
     expect(entry.result.current.draft).toEqual(before);
     policy.hasActiveAccounts = false;
-    entry.rerender({});
+    await entry.rerender({});
     expect(entry.result.current.financeReady).toBe(false);
     policy.hasActiveAccounts = true;
-    entry.rerender({});
+    await entry.rerender({});
     await act(async () => {
       await entry.result.current.reload();
     });
@@ -474,7 +476,7 @@ describe("session entry coordination", () => {
     const draft = entry.result.current.draft;
 
     policy.currencyState.status = "error";
-    entry.rerender({});
+    await entry.rerender({});
     await act(async () => entry.result.current.save());
     expect(create).not.toHaveBeenCalled();
     expect(entry.result.current.draft).toEqual(draft);
@@ -482,7 +484,7 @@ describe("session entry coordination", () => {
     const pendingAccounts = deferred<Account[]>();
     list.mockReturnValueOnce(pendingAccounts.promise);
     policy.currencyState.status = "ready";
-    entry.rerender({});
+    await entry.rerender({});
     await act(async () => entry.result.current.save());
     expect(entry.result.current.ready).toBe(false);
     expect(create).not.toHaveBeenCalled();
@@ -535,7 +537,7 @@ describe("session entry coordination", () => {
     expect(entry.result.current.draft).toEqual(draft);
     expect(entry.result.current.saved).toBeNull();
     expect(entry.result.current.uncertain).toBe(false);
-    act(() => entry.result.current.change({ amount: "1.01" }));
+    await act(() => entry.result.current.change({ amount: "1.01" }));
     await act(async () => entry.result.current.save());
     expect(create).toHaveBeenCalledTimes(2);
     expect(create.mock.calls[1]?.[0]).toMatchObject({ amountMinor: 101 });
@@ -548,12 +550,14 @@ describe("session entry coordination", () => {
     jest.useFakeTimers({ now: new Date(2026, 10, 9, 23, 59, 50) });
     const entry = await openEntry();
     expect(entry.result.current.draft.date).toBe("2026-11-09");
-    act(() => jest.advanceTimersByTime(30_000));
+    await act(() => jest.advanceTimersByTime(30_000));
     expect(entry.result.current.draft.date).toBe("2026-11-10");
-    act(() => entry.result.current.change({ date: "2024-02-29", amount: "5" }));
-    act(() => jest.advanceTimersByTime(86_400_000));
+    await act(() =>
+      entry.result.current.change({ date: "2024-02-29", amount: "5" })
+    );
+    await act(() => jest.advanceTimersByTime(86_400_000));
     expect(entry.result.current.draft.date).toBe("2024-02-29");
-    entry.unmount();
+    await entry.unmount();
     const next = await openEntry();
     expect(next.result.current.draft.amount).toBe("");
     expect(next.result.current.uncertain).toBe(false);
@@ -571,7 +575,7 @@ async function fillTransfer(entry: Awaited<ReturnType<typeof openEntry>>) {
   await act(async () => {
     await entry.result.current.reload();
   });
-  act(() =>
+  await act(() =>
     entry.result.current.change({
       direction: "transfer",
       accountId: from.id,
@@ -601,14 +605,16 @@ describe("transfer entry coordination", () => {
       clientRequestId: "90000000-0000-4000-8000-000000000087"
     });
     const open = jest.fn();
-    act(() => entry.result.current.editTransaction(transaction, () => {}));
-    act(() =>
+    await act(() =>
+      entry.result.current.editTransaction(transaction, () => {})
+    );
+    await act(() =>
       entry.result.current.change({ amount: "30", note: "Unsaved edit" })
     );
     await act(async () => entry.result.current.reload());
     expect(entry.result.current.draft.amount).toBe("30");
 
-    act(() => entry.result.current.editTransfer(transfer, open));
+    await act(() => entry.result.current.editTransfer(transfer, open));
     expect(open).toHaveBeenCalledTimes(1);
     expect(entry.result.current.editingTransaction).toBeNull();
     expect(entry.result.current.editingTransfer?.id).toBe(transfer.id);
@@ -619,7 +625,7 @@ describe("transfer entry coordination", () => {
     expect((await source.get(transaction.id)).amountMinor).toBe(1234);
 
     const cancel = jest.fn();
-    act(() => entry.result.current.cancelEditing(cancel));
+    await act(() => entry.result.current.cancelEditing(cancel));
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(entry.result.current.editingTransfer).toBeNull();
     expect(entry.result.current.draft).toEqual(addDraft);
@@ -636,8 +642,8 @@ describe("transfer entry coordination", () => {
       note: null,
       clientRequestId: "90000000-0000-4000-8000-000000000088"
     });
-    act(() => entry.result.current.editTransfer(saved, () => {}));
-    act(() => entry.result.current.change({ amount: "30" }));
+    await act(() => entry.result.current.editTransfer(saved, () => {}));
+    await act(() => entry.result.current.change({ amount: "30" }));
     jest
       .spyOn(transfers, "update")
       .mockRejectedValue(new ClientFailure("network"));
@@ -680,7 +686,7 @@ describe("transfer entry coordination", () => {
       input: { amountMinor: 2500 }
     });
     let saving!: Promise<void>;
-    act(() => {
+    await act(() => {
       saving = entry.result.current.save(false, true);
       void entry.result.current.save(false, true);
     });
@@ -720,7 +726,7 @@ describe("transfer entry coordination", () => {
     });
     expect(entry.result.current.uncertain).toBe(true);
     const frozen = entry.result.current.draft;
-    act(() =>
+    await act(() =>
       entry.result.current.change({
         amount: "999",
         toAccountId: frozen.accountId
@@ -761,11 +767,11 @@ describe("transfer entry coordination", () => {
       clientRequestId: "90000000-0000-4000-8000-000000000099"
     });
     const navigate = jest.fn();
-    act(() => entry.result.current.editTransfer(saved, navigate));
+    await act(() => entry.result.current.editTransfer(saved, navigate));
     expect(navigate).toHaveBeenCalledTimes(1);
-    act(() => entry.result.current.change({ direction: "income" }));
+    await act(() => entry.result.current.change({ direction: "income" }));
     expect(entry.result.current.draft.direction).toBe("transfer");
-    act(() =>
+    await act(() =>
       entry.result.current.change({ amount: "30", note: "Edited savings" })
     );
     const realUpdate = transfers.update,
@@ -812,10 +818,10 @@ describe("transfer entry coordination", () => {
     expect(entry.result.current.draft).toEqual(draft);
     expect(entry.result.current.message).toMatch(/archived/);
     policy.hasActiveAccounts = false;
-    entry.rerender({});
+    await entry.rerender({});
     expect(entry.result.current.financeReady).toBe(false);
     policy.hasActiveAccounts = true;
-    entry.rerender({});
+    await entry.rerender({});
     await act(async () => {
       await entry.result.current.reload();
     });

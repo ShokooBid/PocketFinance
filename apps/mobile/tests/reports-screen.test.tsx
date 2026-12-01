@@ -15,7 +15,7 @@ import {
   within
 } from "@testing-library/react-native";
 import { Dimensions, StyleSheet } from "react-native";
-import DateTimePicker from "react-native-ui-datepicker";
+import { calendarProps, emitCalendarChange } from "./date-picker-fixtures";
 import { ReportsScreen } from "../src/reports-screen";
 import type { Report, ReportSource } from "../src/report-data";
 import { deferred } from "./auth-fixtures";
@@ -74,12 +74,7 @@ async function press(name: string | RegExp) {
   await act(async () => fireEvent.press(screen.getByRole("button", { name })));
 }
 async function edit(from: string, to?: string) {
-  await act(async () =>
-    fireEvent(screen.UNSAFE_getByType(DateTimePicker), "change", {
-      startDate: from,
-      endDate: to
-    })
-  );
+  await act(async () => emitCalendarChange({ startDate: from, endDate: to }));
 }
 beforeEach(() => {
   jest.useFakeTimers({ now: new Date(2026, 10, 17, 16) });
@@ -91,7 +86,7 @@ afterEach(() => {
 describe("Overview Reports", () => {
   it("selects Reports, immediately loads the inclusive current month and expands categories without reloading", async () => {
     const h = harness();
-    render(<ReportsScreen source={h.source} currency="USD" />);
+    await render(<ReportsScreen source={h.source} currency="USD" />);
     expect(
       screen.getByRole("tab", { name: "Reports", selected: true })
     ).toBeVisible();
@@ -159,14 +154,14 @@ describe("Overview Reports", () => {
           ]
         }
       });
-      render(<ReportsScreen source={h.source} currency="CAD" />);
+      await render(<ReportsScreen source={h.source} currency="CAD" />);
       const options = { name: "Expenses. CAD -30.00." };
       const heading = await screen.findByRole("header", options);
       expect(StyleSheet.flatten(heading.props.style)).toMatchObject({
         flexDirection: "row"
       });
 
-      act(() =>
+      await act(() =>
         Dimensions.set({
           window: { width: 320, height: 800, scale: 1, fontScale: 1.5 }
         })
@@ -180,17 +175,19 @@ describe("Overview Reports", () => {
       expect(within(child).getByText("CAD -20.00")).toBeVisible();
       expect(h.load).toHaveBeenCalledTimes(1);
     } finally {
-      act(() => Dimensions.set(original));
+      await act(() => Dimensions.set(original));
     }
   });
   it("uses History's calendar Apply/Clear actions, discards dismissed drafts and applies a single day", async () => {
     const h = harness();
-    const view = render(<ReportsScreen source={h.source} currency="USD" />);
+    const view = await render(
+      <ReportsScreen source={h.source} currency="USD" />
+    );
     await screen.findByText("Salary");
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
     await press(/^Date range:/);
-    expect(screen.UNSAFE_getByType(DateTimePicker).props).toMatchObject({
+    expect(calendarProps()).toMatchObject({
       startDate: "2026-11-01",
       endDate: "2026-11-30",
       max: 366
@@ -221,9 +218,7 @@ describe("Overview Reports", () => {
     ).toBeVisible();
     expect(h.load).toHaveBeenCalledTimes(1);
     await press(/^Date range:/);
-    expect(screen.UNSAFE_getByType(DateTimePicker).props.startDate).toBe(
-      "2026-11-01"
-    );
+    expect(calendarProps().startDate).toBe("2026-11-01");
     await edit("2024-02-29");
     await press("Apply");
     await waitFor(() => expect(h.load).toHaveBeenCalledTimes(2));
@@ -233,16 +228,17 @@ describe("Overview Reports", () => {
       currency: "USD"
     });
     expect(screen.queryByLabelText("Date range picker")).toBeNull();
-    view.rerender(<ReportsScreen source={h.source} currency="USD" />);
+    await view.rerender(<ReportsScreen source={h.source} currency="USD" />);
     expect(h.load).toHaveBeenCalledTimes(2);
     await press(/^Date range:/);
     await edit("2024-01-01", "2025-01-02");
     expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
-    await act(async () =>
-      fireEvent(
-        screen.getByLabelText("Date range picker"),
-        "accessibilityEscape"
-      )
+    await act(
+      async () =>
+        await fireEvent(
+          screen.getByLabelText("Date range picker"),
+          "accessibilityEscape"
+        )
     );
     expect(
       screen.getByRole("button", {
@@ -265,7 +261,7 @@ describe("Overview Reports", () => {
     ).toHaveLength(1);
     expect(screen.queryByLabelText("Date range picker")).toBeNull();
     await press(/^Date range:/);
-    expect(screen.UNSAFE_getByType(DateTimePicker).props).toMatchObject({
+    expect(calendarProps()).toMatchObject({
       startDate: undefined,
       endDate: undefined
     });
@@ -274,7 +270,9 @@ describe("Overview Reports", () => {
     const h = harness();
     const old = deferred<Report>();
     h.load.mockReturnValueOnce(old.promise);
-    const view = render(<ReportsScreen source={h.source} currency="USD" />);
+    const view = await render(
+      <ReportsScreen source={h.source} currency="USD" />
+    );
     await act(async () => h.invalidate());
     await screen.findByText("Salary");
     await act(async () => old.reject(new Error("private old error")));
@@ -299,7 +297,7 @@ describe("Overview Reports", () => {
       ...fixture,
       income: { totalMinor: 0, rows: [] }
     });
-    view.rerender(<ReportsScreen source={other.source} currency="JPY" />);
+    await view.rerender(<ReportsScreen source={other.source} currency="JPY" />);
     await screen.findByRole("header", { name: /Income\. JPY 0\./ });
     await act(async () => pending.resolve(fixture));
     expect(screen.queryByText("Salary")).toBeNull();
@@ -307,7 +305,10 @@ describe("Overview Reports", () => {
   });
   it("shows safe errors with retry and empty reports", async () => {
     const h = harness();
-    h.load.mockRejectedValueOnce(new Error("private amount 99999"));
+    // Hold the first load open: RNTL v14 flushes settled promises during
+    // render, so an immediate rejection would skip the loading state.
+    const firstLoad = deferred<Report>();
+    h.load.mockReturnValueOnce(firstLoad.promise);
     h.load.mockResolvedValue({
       ...fixture,
       income: {
@@ -333,8 +334,11 @@ describe("Overview Reports", () => {
         ]
       }
     });
-    render(<ReportsScreen source={h.source} currency="USD" demo />);
+    await render(<ReportsScreen source={h.source} currency="USD" demo />);
     expect(screen.getByLabelText(/^Loading reports\./)).toBeVisible();
+    await act(async () => {
+      firstLoad.reject(new Error("private amount 99999"));
+    });
     expect(await screen.findByRole("alert")).toBeVisible();
     expect(screen.queryByText(/99999/)).toBeNull();
     await press("Try again");
@@ -353,7 +357,7 @@ describe("Overview Reports", () => {
         rows: fixture.income.rows.map((row) => ({ ...row, amountMinor: 0 }))
       }
     });
-    render(<ReportsScreen source={h.source} currency="CAD" />);
+    await render(<ReportsScreen source={h.source} currency="CAD" />);
     expect(await screen.findByText("No income in this period.")).toBeVisible();
     expect(screen.getByText("Food & Drinks")).toBeVisible();
     expect(screen.queryByText("No expenses in this period.")).toBeNull();

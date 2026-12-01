@@ -35,11 +35,11 @@ afterEach(() => {
 });
 async function press(name: string) {
   await act(async () => {
-    fireEvent.press(screen.getByRole("button", { name }));
+    await fireEvent.press(screen.getByRole("button", { name }));
   });
 }
-function openCurrencies() {
-  fireEvent.press(screen.getByRole("combobox", { name: "Currency" }));
+async function openCurrencies() {
+  await fireEvent.press(screen.getByRole("combobox", { name: "Currency" }));
 }
 async function login(user = alice) {
   const h = harness();
@@ -152,7 +152,7 @@ describe("permanent currency UI and provider", () => {
       return response(saved);
     });
     h.fetcher.mockReturnValueOnce(pending.promise);
-    const view = render(<Fixture />);
+    const view = await render(<Fixture />);
     expect(
       screen.queryByRole("button", { name: "Confirm CAD permanently" })
     ).toBeNull();
@@ -162,7 +162,7 @@ describe("permanent currency UI and provider", () => {
       screen.getByRole("combobox", { name: "Currency", expanded: false })
     ).toHaveAccessibilityValue({ text: "CAD" });
     expect(screen.queryByLabelText("Supported currencies")).toBeNull();
-    openCurrencies();
+    await openCurrencies();
     const options = within(screen.getByLabelText("Supported currencies"));
     expect(
       options.getByRole("button", { name: "CAD", selected: true })
@@ -185,15 +185,15 @@ describe("permanent currency UI and provider", () => {
       h.fetcher.mock.calls.filter((c) => c[1]?.method === "PATCH")
     ).toHaveLength(1);
     expect(screen.queryByRole("combobox", { name: "Currency" })).toBeNull();
-    view.unmount();
-    render(<Fixture />);
+    await view.unmount();
+    await render(<Fixture />);
     expect(await screen.findByText("Default currency: KWD")).toBeVisible();
   });
 
   it("guards double confirmation and freezes controls until the response", async () => {
     const h = await login();
     h.fetcher.mockResolvedValue(response(empty));
-    render(<Fixture />);
+    await render(<Fixture />);
     await screen.findByRole("button", { name: "Confirm CAD permanently" });
     const pending = deferred<Response>();
     h.fetcher.mockReturnValueOnce(pending.promise);
@@ -212,9 +212,9 @@ describe("permanent currency UI and provider", () => {
   it("requires a reload after an uncertain selection and recovers the server's saved choice", async () => {
     const h = await login();
     h.fetcher.mockResolvedValue(response(empty));
-    render(<Fixture />);
+    await render(<Fixture />);
     await screen.findByRole("button", { name: "Confirm CAD permanently" });
-    openCurrencies();
+    await openCurrencies();
     await press("USD");
     h.fetcher.mockRejectedValueOnce(new Error("private response data"));
     await press("Confirm USD permanently");
@@ -233,7 +233,7 @@ describe("permanent currency UI and provider", () => {
     h.fetcher.mockResolvedValue(
       response({ ...empty, entryCurrency: "CAD", hasActiveAccounts: true })
     );
-    render(<Fixture />);
+    await render(<Fixture />);
     await screen.findByRole("button", { name: "draft retained" });
     await press("draft retained");
     h.fetcher.mockRejectedValueOnce(new Error("offline"));
@@ -246,13 +246,13 @@ describe("permanent currency UI and provider", () => {
     const first = await login();
     const pending = deferred<Response>();
     first.fetcher.mockReturnValue(pending.promise);
-    const view = render(<Fixture />);
-    view.unmount();
+    const view = await render(<Fixture />);
+    await view.unmount();
     const second = await login(bob);
     second.fetcher.mockResolvedValue(
       response({ ...empty, entryCurrency: "CAD" })
     );
-    render(<Fixture />);
+    await render(<Fixture />);
     await screen.findByText("Default currency: CAD");
     await act(async () =>
       pending.resolve(response({ ...empty, entryCurrency: "KWD" }))
@@ -265,7 +265,7 @@ describe("permanent currency UI and provider", () => {
     h.fetcher.mockResolvedValue(
       response({ ...empty, entryCurrency: "CAD", hasActiveAccounts: true })
     );
-    render(<Fixture />);
+    await render(<Fixture />);
     await waitFor(() => expect(preferences.currencyState.status).toBe("ready"));
     h.fetcher.mockResolvedValueOnce(
       response(
@@ -285,7 +285,7 @@ describe("permanent currency UI and provider", () => {
   it("refreshes readiness again after an account mutation overtakes an older read", async () => {
     const h = await login();
     h.fetcher.mockResolvedValue(response({ ...empty, entryCurrency: "CAD" }));
-    render(<Fixture />);
+    await render(<Fixture />);
     await waitFor(() => expect(preferences.currencyState.status).toBe("ready"));
     const pending = deferred<Response>();
     h.fetcher.mockReturnValueOnce(pending.promise);
@@ -314,9 +314,9 @@ describe("permanent currency UI and provider", () => {
       enterDemo: h.controller.enterDemo,
       exitDemo: h.controller.exitDemo
     });
-    const view = render(<Fixture demo />);
+    const view = await render(<Fixture demo />);
     await screen.findByRole("button", { name: "Confirm CAD permanently" });
-    openCurrencies();
+    await openCurrencies();
     await press("EUR");
     await press("Confirm EUR permanently");
     await press("Create demo account");
@@ -328,8 +328,8 @@ describe("permanent currency UI and provider", () => {
     await waitFor(() => expect(preferences.hasActiveAccounts).toBe(false));
     expect(preferences.selectedCurrency).toBe("EUR");
     expect(h.fetcher).not.toHaveBeenCalled();
-    view.unmount();
-    render(<Fixture demo />);
+    await view.unmount();
+    await render(<Fixture demo />);
     expect(
       await screen.findByRole("button", { name: "Confirm CAD permanently" })
     ).toBeVisible();

@@ -214,7 +214,7 @@ describe("History filter selection", () => {
       .fn<HistorySource["list"]>()
       .mockImplementation(async (filter) => page([], { applied: filter }));
     const config = props({ list });
-    render(
+    await render(
       <HistoryScreen
         {...config}
         initialAccountId={id(10)}
@@ -245,12 +245,16 @@ describe("History filter selection", () => {
     });
     expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
     await press(/^Date range:/);
-    await act(async () =>
-      fireEvent.press(
-        within(screen.getByLabelText("Date range picker")).getByRole("button", {
-          name: "Clear"
-        })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          within(screen.getByLabelText("Date range picker")).getByRole(
+            "button",
+            {
+              name: "Clear"
+            }
+          )
+        )
     );
     await waitFor(() => expect(list).toHaveBeenCalledTimes(4));
     expect(list.mock.calls[3]?.[0]).toEqual({
@@ -320,7 +324,7 @@ describe("History filter selection", () => {
         }
       ]
     };
-    render(<HistoryScreen {...config} {...historyActions} />);
+    await render(<HistoryScreen {...config} {...historyActions} />);
     await press("Account: All");
     expect(
       screen.getByRole("button", { name: "Account: All", expanded: true })
@@ -414,13 +418,14 @@ describe("History filter selection", () => {
     }));
     const config = props({ list });
     config.accounts = { list: async () => accountRows };
-    render(<HistoryScreen {...config} {...historyActions} />);
+    await render(<HistoryScreen {...config} {...historyActions} />);
     await press("Account: All");
-    await act(async () =>
-      fireEvent.changeText(
-        screen.getByLabelText("Search account choices"),
-        "savings"
-      )
+    await act(
+      async () =>
+        await fireEvent.changeText(
+          screen.getByLabelText("Search account choices"),
+          "savings"
+        )
     );
     expect(screen.queryByRole("button", { name: /^Cash 0/ })).toBeNull();
     await press(`Old savings · ${baseAccount.currency} (archived)`);
@@ -445,7 +450,7 @@ describe("History filter selection", () => {
       .mockImplementation(async (filter) => page([], { applied: filter }));
     const config = props({ list });
     config.categories = { list: async () => categories };
-    render(<HistoryScreen {...config} {...historyActions} />);
+    await render(<HistoryScreen {...config} {...historyActions} />);
     await press("Category: All");
     await screen.findByLabelText("Search categories");
     expect(screen.queryByText("Recent categories unavailable")).toBeNull();
@@ -460,11 +465,12 @@ describe("History filter selection", () => {
 
     await press("Category: Old food");
     await screen.findByLabelText("Search categories");
-    await act(async () =>
-      fireEvent.changeText(
-        screen.getByLabelText("Search categories"),
-        "Old food / Old groceries"
-      )
+    await act(
+      async () =>
+        await fireEvent.changeText(
+          screen.getByLabelText("Search categories"),
+          "Old food / Old groceries"
+        )
     );
     await press("Category: Old food / Old groceries (archived)");
     expect(
@@ -489,11 +495,11 @@ describe("History request coordination", () => {
         page([row(2)], { applied: filter })
       );
     const config = props({ list });
-    const hook = renderHook(() => useHistory(config));
+    const hook = await renderHook(() => useHistory(config));
     await waitFor(() =>
       expect(hook.result.current.page?.items[0]?.id).toBe(id(1))
     );
-    act(() => hook.result.current.refresh());
+    await act(() => hook.result.current.refresh());
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await act(async () =>
       hook.result.current.updateFilters({ type: "expense" })
@@ -513,7 +519,7 @@ describe("History request coordination", () => {
       .mockImplementation(async (filter) => page([], { applied: filter }));
     const config = props({ list }),
       consumed = jest.fn();
-    const hook = renderHook(
+    const hook = await renderHook(
       (accountId: string | undefined) =>
         useHistory({
           ...config,
@@ -523,7 +529,7 @@ describe("History request coordination", () => {
       { initialProps: id(10) as string | undefined }
     );
     await waitFor(() => expect(consumed).toHaveBeenCalledTimes(1));
-    hook.rerender(undefined);
+    await hook.rerender(undefined);
     await act(async () =>
       hook.result.current.updateFilters({ accountId: undefined })
     );
@@ -532,7 +538,7 @@ describe("History request coordination", () => {
         monthRange(currentMonth())
       )
     );
-    hook.rerender(id(10));
+    await hook.rerender(id(10));
     await waitFor(() =>
       expect(hook.result.current.page?.applied.accountId).toBe(id(10))
     );
@@ -554,7 +560,9 @@ describe("History request coordination", () => {
               onFocusConsumed: consumed
             }
           : { initialAccountId: id(10), onAccountConsumed: consumed };
-      render(<HistoryScreen {...config} {...historyActions} {...selection} />);
+      await render(
+        <HistoryScreen {...config} {...historyActions} {...selection} />
+      );
       expect(
         await screen.findByText(
           "This History link is unavailable. Try again to view your history."
@@ -585,7 +593,9 @@ describe("History request coordination", () => {
     const transaction = row(3);
     const config = props({ list: async () => page([transaction, transfer]) });
     const edit = jest.fn();
-    render(<HistoryScreen {...config} {...historyActions} onEdit={edit} />);
+    await render(
+      <HistoryScreen {...config} {...historyActions} onEdit={edit} />
+    );
     await waitFor(() =>
       expect(
         screen.getByRole("header", { name: historyDateLabel("2026-10-29") })
@@ -634,7 +644,7 @@ describe("History request coordination", () => {
       items = [remaining];
       invalidate();
     });
-    render(
+    await render(
       <HistoryScreen
         {...config}
         {...historyActions}
@@ -665,8 +675,8 @@ describe("History request coordination", () => {
     await press("Delete");
     const confirm = screen.getByRole("button", { name: "Delete" });
     await act(async () => {
-      fireEvent.press(confirm);
-      fireEvent.press(confirm);
+      await fireEvent.press(confirm);
+      await fireEvent.press(confirm);
     });
     expect(remove).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalledWith(selected);
@@ -698,7 +708,7 @@ describe("History request coordination", () => {
     const recordExists = jest.fn<(row: HistoryRow) => Promise<boolean>>(
       async () => false
     );
-    render(
+    await render(
       <HistoryScreen
         {...props({ list: async () => page([transfer]) })}
         {...historyActions}
@@ -747,9 +757,9 @@ describe("History request coordination", () => {
         return () => {};
       }
     };
-    const hook = renderHook(() => useHistory(config));
+    const hook = await renderHook(() => useHistory(config));
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
-    act(() => invalidate());
+    await act(() => invalidate());
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
     await act(async () => latest.resolve(page([row(2)])));
     await waitFor(() =>
@@ -767,7 +777,7 @@ describe("History request coordination", () => {
       .mockResolvedValueOnce(first)
       .mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValueOnce(page([row(2), row(1, { note: "Oldest entry" })]));
-    render(<HistoryScreen {...props({ list })} {...historyActions} />);
+    await render(<HistoryScreen {...props({ list })} {...historyActions} />);
     await press("Load older transactions");
     expect(await screen.findByText("History needs attention")).toBeVisible();
     expect(screen.getByText("Newer entry")).toBeVisible();
@@ -794,13 +804,13 @@ describe("History request coordination", () => {
     const list = jest.fn<HistorySource["list"]>().mockResolvedValue(focused),
       config = props({ list }),
       consumed = jest.fn();
-    const hook = renderHook(
+    const hook = await renderHook(
       (selection: { focus?: HistoryFocus }) =>
         useHistory({ ...config, ...selection, onFocusConsumed: consumed }),
       { initialProps: { focus } as { focus?: HistoryFocus } }
     );
     await waitFor(() => expect(consumed).toHaveBeenCalledTimes(1));
-    hook.rerender({});
+    await hook.rerender({});
     await act(async () => {});
     expect(list).toHaveBeenCalledTimes(1);
     expect(hook.result.current.page?.focusedKey).toBe(historyKey(row(1)));
@@ -808,12 +818,12 @@ describe("History request coordination", () => {
   it("does not read protected finance until the screen is active and setup is ready", async () => {
     const list = jest.fn<HistorySource["list"]>().mockResolvedValue(page([])),
       config = props({ list });
-    const hook = renderHook(
+    const hook = await renderHook(
       (ready: boolean) => useHistory({ ...config, ready }),
       { initialProps: false }
     );
     expect(list).not.toHaveBeenCalled();
-    hook.rerender(true);
+    await hook.rerender(true);
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
   });
 });

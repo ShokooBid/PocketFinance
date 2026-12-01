@@ -48,7 +48,7 @@ afterEach(() => {
 const googleButton = () =>
   screen.queryByRole("button", { name: "Continue with Google" });
 
-function open(Screen: () => React.JSX.Element = SignInScreen) {
+async function open(Screen: () => React.JSX.Element = SignInScreen) {
   const controller = harness(null).controller;
   const signIn = jest.spyOn(controller, "signIn").mockResolvedValue(undefined);
   const enterDemo = jest.fn();
@@ -59,7 +59,7 @@ function open(Screen: () => React.JSX.Element = SignInScreen) {
     enterDemo,
     exitDemo: jest.fn()
   });
-  render(
+  await render(
     <SafeAreaProvider
       initialMetrics={{
         frame: { x: 0, y: 0, width: 390, height: 844 },
@@ -76,17 +76,17 @@ async function press(name: string, role: "button" | "link" = "button") {
 }
 async function credentials(password = "synthetic password") {
   await act(async () => {
-    fireEvent.changeText(
+    await fireEvent.changeText(
       screen.getByLabelText("Email address"),
       "test@example.invalid"
     );
-    fireEvent.changeText(screen.getByLabelText("Password"), password);
+    await fireEvent.changeText(screen.getByLabelText("Password"), password);
   });
 }
 
 describe("sign-in screen", () => {
   it("keeps the brand and accessible fields, and toggles password visibility", async () => {
-    open();
+    await open();
     expect(screen.getByText("PocketFinance")).toBeVisible();
     expect(
       screen.getByRole("header", { name: "Sign in screen" })
@@ -113,7 +113,7 @@ describe("sign-in screen", () => {
   });
 
   it("signs in, clears the submitted password and lets password managers fill it", async () => {
-    const { signIn } = open();
+    const { signIn } = await open();
     expect(screen.getByLabelText("Password")).toHaveProp(
       "autoComplete",
       "current-password"
@@ -135,7 +135,7 @@ describe("sign-in screen", () => {
   });
 
   it("links to account creation without offering a register action itself", async () => {
-    const { replace } = open();
+    const { replace } = await open();
     expect(
       screen.queryByRole("button", { name: "Create account with email" })
     ).toBeNull();
@@ -144,7 +144,7 @@ describe("sign-in screen", () => {
   });
 
   it("offers Google sign-in and demo entry when Google is configured", async () => {
-    const { signIn, enterDemo } = open();
+    const { signIn, enterDemo } = await open();
     expect(screen.getByText("or")).toBeVisible();
     await press("Continue with Google");
     expect(signIn).toHaveBeenCalledWith("google", "", "");
@@ -166,7 +166,7 @@ describe("sign-in screen", () => {
           "executionEnvironment",
           ExecutionEnvironment.StoreClient
         );
-      const { signIn } = open();
+      const { signIn } = await open();
       expect(googleButton()).toBeNull();
       expect(screen.queryByText("or")).toBeNull();
       await credentials();
@@ -179,18 +179,21 @@ describe("sign-in screen", () => {
     }
   );
 
-  it("shows Google on Android without an iOS client ID", () => {
+  it("shows Google on Android without an iOS client ID", async () => {
     delete process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID;
     jest.replaceProperty(Platform, "OS", "android");
-    open();
+    await open();
     expect(googleButton()).toBeEnabled();
   });
 
   it("keeps input for local validation failures and displays sign-in errors", async () => {
-    const { signIn } = open();
+    const { signIn } = await open();
     await act(async () => {
-      fireEvent.changeText(screen.getByLabelText("Email address"), "not-email");
-      fireEvent.changeText(screen.getByLabelText("Password"), "whatever");
+      await fireEvent.changeText(
+        screen.getByLabelText("Email address"),
+        "not-email"
+      );
+      await fireEvent.changeText(screen.getByLabelText("Password"), "whatever");
     });
     await press("Sign in with email");
     expect(signIn).not.toHaveBeenCalled();
@@ -207,7 +210,7 @@ describe("sign-in screen", () => {
 
   it("locks the form while submitting and prevents duplicate requests", async () => {
     const pending = deferred<void>();
-    const { signIn } = open();
+    const { signIn } = await open();
     signIn.mockReturnValueOnce(pending.promise);
     await credentials();
     await press("Sign in with email");
@@ -231,7 +234,7 @@ describe("sign-in screen", () => {
 
   it("keeps unconfigured authentication disabled while the demo stays available", async () => {
     delete process.env.EXPO_PUBLIC_API_URL;
-    const { enterDemo } = open();
+    const { enterDemo } = await open();
     expect(screen.getByLabelText("Email address")).toHaveProp(
       "editable",
       false
@@ -247,7 +250,7 @@ describe("sign-in screen", () => {
 
 describe("create-account screen", () => {
   it("registers with a new-password hint and shows the live length rule", async () => {
-    const { signIn } = open(SignUpScreen);
+    const { signIn } = await open(SignUpScreen);
     expect(
       screen.getByRole("header", { name: "Create account screen" })
     ).toBeVisible();
@@ -272,7 +275,7 @@ describe("create-account screen", () => {
   });
 
   it("rejects short or blank passwords locally and keeps the input", async () => {
-    const { signIn } = open(SignUpScreen);
+    const { signIn } = await open(SignUpScreen);
     for (const weak of ["short", " ".repeat(12)]) {
       await credentials(weak);
       await press("Create account with email");
@@ -283,7 +286,7 @@ describe("create-account screen", () => {
   });
 
   it("answers a refused registration without revealing whether the email exists", async () => {
-    const { signIn } = open(SignUpScreen);
+    const { signIn } = await open(SignUpScreen);
     signIn.mockRejectedValueOnce(new ClientFailure("invalid"));
     await credentials();
     await press("Create account with email");
@@ -295,7 +298,7 @@ describe("create-account screen", () => {
   });
 
   it("links back to sign-in and offers Google and the demo", async () => {
-    const { replace, signIn, enterDemo } = open(SignUpScreen);
+    const { replace, signIn, enterDemo } = await open(SignUpScreen);
     expect(
       screen.queryByRole("button", { name: "Sign in with email" })
     ).toBeNull();

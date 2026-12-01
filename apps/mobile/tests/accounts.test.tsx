@@ -23,7 +23,7 @@ import { chooseAccountOpeningDate } from "./date-picker-fixtures";
 
 async function press(name: string) {
   await act(async () => {
-    fireEvent.press(screen.getByRole("button", { name }));
+    await fireEvent.press(screen.getByRole("button", { name }));
   });
 }
 
@@ -82,7 +82,7 @@ it("creates a named account, selects its default and confirms archival while pre
     .fn<AccountSource["list"]>()
     .mockResolvedValueOnce([])
     .mockResolvedValue([row]);
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, list, create, archive, get }}
       currency="CAD"
@@ -95,7 +95,10 @@ it("creates a named account, selects its default and confirms archival while pre
   );
   expect(screen.queryByLabelText("Account name")).toBeNull();
   await press("Add Account");
-  fireEvent.changeText(screen.getByLabelText("Account name"), "Cancel this");
+  await fireEvent.changeText(
+    screen.getByLabelText("Account name"),
+    "Cancel this"
+  );
   await chooseAccountOpeningDate("2024-03-10");
   await press("Cancel");
   expect(create).not.toHaveBeenCalled();
@@ -108,34 +111,40 @@ it("creates a named account, selects its default and confirms archival while pre
   expect(screen.queryByText(/To record older cash transactions/)).toBeNull();
   await press("Opening date help");
   expect(screen.getByText(/To record older cash transactions/)).toBeVisible();
-  fireEvent(screen.getByRole("button", { name: "Opening date help" }), "blur");
+  await fireEvent(
+    screen.getByRole("button", { name: "Opening date help" }),
+    "blur"
+  );
   expect(screen.queryByText("Financial accounts")).toBeNull();
   expect(screen.queryByText("No financial accounts yet")).toBeNull();
   expect(screen.queryByRole("button", { name: "Reload accounts" })).toBeNull();
   expect(screen.queryByText(/No bank connection is created/)).toBeNull();
   const accountHelp = screen.getByRole("button", { name: "Add account help" });
-  fireEvent(accountHelp, "hoverIn");
+  await fireEvent(accountHelp, "hoverIn");
   expect(
     screen.getByText(/No bank connection is created.*Currency is CAD/)
   ).toBeVisible();
-  fireEvent(accountHelp, "hoverOut");
+  await fireEvent(accountHelp, "hoverOut");
   expect(screen.queryByText(/No bank connection is created/)).toBeNull();
   await press("Opening balance (optional) help");
   expect(screen.getByText(/Your starting balance, not income/)).toBeVisible();
-  fireEvent(
+  await fireEvent(
     screen.getByRole("button", { name: "Opening balance (optional) help" }),
     "blur"
   );
   expect(screen.queryAllByRole("radio")).toHaveLength(0);
-  fireEvent.press(screen.getByRole("combobox", { name: "Account type" }));
-  fireEvent.press(screen.getByRole("radio", { name: "Credit" }));
+  await fireEvent.press(screen.getByRole("combobox", { name: "Account type" }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Credit" }));
   expect(screen.queryAllByRole("radio")).toHaveLength(0);
   expect(
     screen.getByRole("combobox", { name: "Account type" })
   ).toHaveAccessibilityValue({ text: "Credit" });
   await act(async () => {
-    fireEvent.changeText(screen.getByLabelText("Account name"), "My cash");
-    fireEvent.changeText(
+    await fireEvent.changeText(
+      screen.getByLabelText("Account name"),
+      "My cash"
+    );
+    await fireEvent.changeText(
       screen.getByLabelText("Opening balance (optional)"),
       "-12.34"
     );
@@ -158,10 +167,10 @@ it("creates a named account, selects its default and confirms archival while pre
     [`Archive ${row.name}`, `Archive ${row.name}`]
   ] as const) {
     const action = screen.getByRole("button", { name: label });
-    fireEvent(action, "longPress");
+    await fireEvent(action, "longPress");
     expect(screen.getByText(tooltip)).toBeVisible();
     // Releasing a long press previews its label without executing its action.
-    fireEvent.press(action);
+    await fireEvent.press(action);
   }
   expect(get).not.toHaveBeenCalled();
   expect(onDefault).not.toHaveBeenCalled();
@@ -170,9 +179,9 @@ it("creates a named account, selects its default and confirms archival while pre
   const eye = screen.getByRole("button", {
     name: `View balance for ${row.name}`
   });
-  fireEvent(eye, "hoverIn");
+  await fireEvent(eye, "hoverIn");
   expect(screen.getByText("View balance")).toBeVisible();
-  fireEvent(eye, "hoverOut");
+  await fireEvent(eye, "hoverOut");
   expect(screen.queryByText("View balance")).toBeNull();
   await press("Use Test CAD as default");
   expect(onDefault).toHaveBeenCalledWith(row.id);
@@ -187,7 +196,7 @@ it("requires a successful account read before enabling mutations", async () => {
     .fn<AccountSource["list"]>()
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue([]);
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, list }}
       currency="CAD"
@@ -225,7 +234,7 @@ it("edits the opening date without crossing an existing transaction or changing 
     onDefault: async () => {},
     onRevealEditForm: revealEditForm
   };
-  const view = render(<AccountManagement {...props} />);
+  const view = await render(<AccountManagement {...props} />);
   await screen.findByRole("header", { name: "BMO Chequing" });
   expect(screen.queryByText("Opening balance: -12.34 CAD")).toBeNull();
   const get = jest.spyOn(source, "get");
@@ -246,7 +255,7 @@ it("edits the opening date without crossing an existing transaction or changing 
   expect(screen.queryByText("Opening balance: -12.34 CAD")).toBeNull();
   expect(get).toHaveBeenCalledTimes(1);
   await press("View balance for BMO Chequing");
-  view.rerender(<AccountManagement {...props} active={false} />);
+  await view.rerender(<AccountManagement {...props} active={false} />);
   await transactions.create({
     direction: "expense",
     amountMinor: 100,
@@ -256,26 +265,32 @@ it("edits the opening date without crossing an existing transaction or changing 
     note: null,
     clientRequestId: "90000000-0000-4000-8000-000000000001"
   });
-  view.rerender(<AccountManagement {...props} active />);
+  await view.rerender(<AccountManagement {...props} active />);
   await screen.findByText(/Tracked balance as of .*: -13.34 CAD/);
   await press("Edit BMO Chequing");
   expect(revealEditForm).not.toHaveBeenCalled();
-  fireEvent(screen.getByRole("header", { name: "Edit account" }), "layout");
+  await fireEvent(
+    screen.getByRole("header", { name: "Edit account" }),
+    "layout"
+  );
   expect(revealEditForm).toHaveBeenCalledTimes(1);
   expect(screen.queryByLabelText("Opening balance (optional)")).toBeNull();
   expect(
     screen.getByRole("button", { name: "Choose account opening date" })
   ).toHaveProp("accessibilityHint", "2024-01-01");
-  fireEvent.changeText(screen.getByLabelText("Account name"), "BMO Savings");
-  fireEvent.press(screen.getByRole("combobox", { name: "Account type" }));
-  fireEvent.press(screen.getByRole("radio", { name: "Cash" }));
+  await fireEvent.changeText(
+    screen.getByLabelText("Account name"),
+    "BMO Savings"
+  );
+  await fireEvent.press(screen.getByRole("combobox", { name: "Account type" }));
+  await fireEvent.press(screen.getByRole("radio", { name: "Cash" }));
   await chooseAccountOpeningDate("2024-02-02");
   await press("Save account changes");
   const error = screen.getByRole("alert", {
     name: /Account changes could not be saved.*transaction or transfer before the selected opening date/
   });
   expect(error).toBeVisible();
-  fireEvent(error, "layout");
+  await fireEvent(error, "layout");
   expect(revealEditForm).toHaveBeenCalledTimes(2);
   expect((await source.get(row.id)).openingDate).toBe("2024-01-01");
   expect(screen.getByLabelText("Account name")).toHaveProp(
@@ -307,7 +322,7 @@ it("refreshes accounts automatically when the app returns to the foreground", as
   const before = listener.mock.calls.length;
   const row = (await accounts.list())[0]!;
   const list = jest.fn<AccountSource["list"]>().mockResolvedValue([row]);
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, list }}
       currency={row.currency}
@@ -355,7 +370,7 @@ it("limits defaults to active compatible accounts and preserves archived details
   const onDefault = jest
     .fn<(id: string | null) => Promise<void>>()
     .mockResolvedValue(undefined);
-  const view = render(
+  const view = await render(
     <AccountManagement
       source={source}
       currency="CAD"
@@ -400,7 +415,7 @@ it("limits defaults to active compatible accounts and preserves archived details
   await press("Archive Cash");
   await press("Archive");
   expect(onDefault).toHaveBeenLastCalledWith(null);
-  view.rerender(
+  await view.rerender(
     <AccountManagement
       source={source}
       currency="CAD"
@@ -424,7 +439,7 @@ it("announces loading, retains invalid values and reports name conflicts without
   const create = jest
     .fn<AccountSource["create"]>()
     .mockRejectedValue(new ClientFailure("conflict", "ACCOUNT_NAME_CONFLICT"));
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, list: () => pending.promise, create }}
       currency="CAD"
@@ -443,7 +458,10 @@ it("announces loading, retains invalid values and reports name conflicts without
   await press("Create account");
   expect(create).not.toHaveBeenCalled();
   expect(screen.getByRole("alert")).toBeVisible();
-  fireEvent.changeText(screen.getByLabelText("Account name"), "BMO Savings");
+  await fireEvent.changeText(
+    screen.getByLabelText("Account name"),
+    "BMO Savings"
+  );
   await press("Create account");
   expect(
     screen.getByText(/An active account already uses that name/)
@@ -463,7 +481,7 @@ it("distinguishes a confirmed create followed by a failed refresh from an uncert
     .mockRejectedValueOnce(new Error("offline"))
     .mockResolvedValue([row]);
   const create = jest.fn<AccountSource["create"]>().mockResolvedValue(row);
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, list, create }}
       currency="CAD"
@@ -475,7 +493,7 @@ it("distinguishes a confirmed create followed by a failed refresh from an uncert
     expect(screen.getByRole("button", { name: "Add Account" })).toBeEnabled()
   );
   await press("Add Account");
-  fireEvent.changeText(screen.getByLabelText("Account name"), "Cash");
+  await fireEvent.changeText(screen.getByLabelText("Account name"), "Cash");
   await press("Create account");
   expect(
     screen.getByText(
@@ -505,7 +523,7 @@ it("requires explicit review after an uncertain account write", async () => {
   const create = jest
     .fn<AccountSource["create"]>()
     .mockRejectedValue(new ClientFailure("network"));
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, create, list }}
       currency="CAD"
@@ -517,7 +535,7 @@ it("requires explicit review after an uncertain account write", async () => {
     expect(screen.getByRole("button", { name: "Add Account" })).toBeEnabled()
   );
   await press("Add Account");
-  fireEvent.changeText(screen.getByLabelText("Account name"), "Cash");
+  await fireEvent.changeText(screen.getByLabelText("Account name"), "Cash");
   await press("Create account");
   expect(
     screen.getByRole("button", { name: "I reviewed accounts; enable changes" })
@@ -545,7 +563,7 @@ it("reports a failed default change and recovers from an unavailable detail read
       asOf: row.openingDate,
       balanceMinor: row.openingBalanceMinor
     });
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, get }}
       currency={row.currency}
@@ -581,11 +599,11 @@ it("queues a focus refresh when an older balance read is still pending", async (
     defaultAccountId: null,
     onDefault: async () => {}
   };
-  const view = render(<AccountManagement {...props} />);
+  const view = await render(<AccountManagement {...props} />);
   await screen.findByRole("header", { name: row.name });
   await press(`View balance for ${row.name}`);
-  view.rerender(<AccountManagement {...props} active={false} />);
-  view.rerender(<AccountManagement {...props} active />);
+  await view.rerender(<AccountManagement {...props} active={false} />);
+  await view.rerender(<AccountManagement {...props} active />);
   await act(async () => {
     oldRead.resolve({ ...row, asOf: row.openingDate, balanceMinor: 100 });
   });
@@ -597,7 +615,7 @@ it("hides details immediately during a pending read and keeps late balances hidd
   const row = (await accounts.list())[0]!;
   const pending = deferred<Awaited<ReturnType<AccountSource["get"]>>>();
   const get = jest.fn<AccountSource["get"]>().mockReturnValue(pending.promise);
-  render(
+  await render(
     <AccountManagement
       source={{ ...accounts, get }}
       currency={row.currency}

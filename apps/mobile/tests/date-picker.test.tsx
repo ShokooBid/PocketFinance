@@ -1,13 +1,7 @@
 import { describe, expect, it, jest } from "@jest/globals";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  within
-} from "@testing-library/react-native";
-import { Image, StyleSheet, useColorScheme } from "react-native";
-import DateTimePicker from "react-native-ui-datepicker";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet, useColorScheme } from "react-native";
+import { calendarProps } from "./date-picker-fixtures";
 import {
   calendarMonthRows,
   dateRangeForApply,
@@ -29,8 +23,8 @@ function expectVisibleNavigation() {
   for (const name of ["Prev", "Next"]) {
     const button = screen.getByRole("button", { name });
     expect(button).toBeEnabled();
-    const icon = within(button).UNSAFE_getByType(Image);
-    expect(StyleSheet.flatten(icon.props.style)).toEqual(
+    const [icon] = button.queryAll((node) => node.type === "Image");
+    expect(StyleSheet.flatten(icon?.props.style)).toEqual(
       expect.objectContaining({ tintColor: theme.color.primary })
     );
   }
@@ -48,7 +42,7 @@ describe("date picker integration", () => {
 
   it("fits the displayed weeks with constant day heights after arrow, month and year navigation", async () => {
     const onChange = jest.fn();
-    render(
+    await render(
       <RangeDatePicker
         from="2026-01-10"
         to="2026-01-11"
@@ -58,11 +52,11 @@ describe("date picker integration", () => {
       />
     );
     function expectRows(count: number) {
-      const calendar = screen.UNSAFE_getByType(DateTimePicker);
-      expect(calendar.props.containerHeight).toBe(
-        25 + count * theme.touchTarget
+      const calendar = calendarProps();
+      expect(calendar.containerHeight).toBe(25 + count * theme.touchTarget);
+      expect(calendar.styles?.day_cell).toEqual(
+        expect.objectContaining({ minHeight: theme.touchTarget })
       );
-      expect(calendar.props.styles.day_cell.minHeight).toBe(theme.touchTarget);
     }
     expectRows(5);
     await press("Next");
@@ -103,7 +97,7 @@ describe("date picker integration", () => {
     async (scheme) => {
       jest.mocked(useColorScheme).mockReturnValue(scheme);
       const onChange = jest.fn();
-      render(<SingleDateField value="2026-01-10" onChange={onChange} />);
+      await render(<SingleDateField value="2026-01-10" onChange={onChange} />);
       await press("Choose transaction date");
       for (const name of ["Clear", "Apply", "Cancel date selection"])
         expect(screen.queryByRole("button", { name })).toBeNull();
@@ -129,7 +123,7 @@ describe("date picker integration", () => {
       jest.mocked(useColorScheme).mockReturnValue(scheme);
       const onChange = jest.fn(),
         onClose = jest.fn();
-      render(
+      await render(
         <RangeDatePicker
           from="2026-01-10"
           to="2026-01-11"
@@ -182,7 +176,7 @@ describe("date picker integration", () => {
   it("requires a selection before Apply and supports applying a single day", async () => {
     const onChange = jest.fn(),
       onClose = jest.fn();
-    render(
+    await render(
       <RangeDatePicker
         from={undefined}
         to={undefined}
@@ -212,7 +206,7 @@ describe("date picker integration", () => {
   it("clears the date filter and closes even with a partial draft", async () => {
     const onChange = jest.fn(),
       onClose = jest.fn();
-    render(
+    await render(
       <RangeDatePicker
         from="2026-01-10"
         to="2026-01-11"
@@ -233,7 +227,7 @@ describe("date picker integration", () => {
     const first = jest.fn(),
       latest = jest.fn(),
       onClose = jest.fn();
-    const view = render(
+    const view = await render(
       <RangeDatePicker
         from="2026-01-10"
         to="2026-01-11"
@@ -243,7 +237,7 @@ describe("date picker integration", () => {
       />
     );
     await press("12");
-    view.rerender(
+    await view.rerender(
       <RangeDatePicker
         from="2026-01-10"
         to="2026-01-11"
@@ -260,7 +254,7 @@ describe("date picker integration", () => {
     expect(first).not.toHaveBeenCalled();
     expect(latest).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
-    view.rerender(
+    await view.rerender(
       <RangeDatePicker
         from="2026-01-10"
         to="2026-01-11"
@@ -305,52 +299,60 @@ describe("date picker integration", () => {
 
   it("uses the real single-date calendar, closes on selection and supports a changed edit date", async () => {
     const onChange = jest.fn();
-    const view = render(
+    const view = await render(
       <SingleDateField value="2024-02-10" onChange={onChange} />
     );
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
     );
     expect(onChange).not.toHaveBeenCalled();
-    await act(async () =>
-      fireEvent.press(screen.getByRole("button", { name: "29" }))
+    await act(
+      async () =>
+        await fireEvent.press(screen.getByRole("button", { name: "29" }))
     );
     expect(onChange).toHaveBeenLastCalledWith("2024-02-29");
     expect(
       screen.queryByRole("button", { name: "Cancel date selection" })
     ).toBeNull();
-    view.rerender(<SingleDateField value="2024-03-10" onChange={onChange} />);
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await view.rerender(
+      <SingleDateField value="2024-03-10" onChange={onChange} />
     );
-    await act(async () =>
-      fireEvent.press(screen.getByRole("button", { name: "11" }))
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
+    );
+    await act(
+      async () =>
+        await fireEvent.press(screen.getByRole("button", { name: "11" }))
     );
     expect(onChange).toHaveBeenLastCalledWith("2024-03-11");
   }, 15000);
 
   it("dismisses from the date field without changing the date and prevents selection while saving", async () => {
     const onChange = jest.fn();
-    const view = render(
+    const view = await render(
       <SingleDateField value="2024-02-10" onChange={onChange} />
     );
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
     );
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
     );
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
-    view.rerender(
+    await view.rerender(
       <SingleDateField value="2024-02-10" onChange={onChange} disabled />
     );
     expect(
@@ -361,30 +363,36 @@ describe("date picker integration", () => {
   it("uses the latest draft callback and disabled state while the calendar is open", async () => {
     const first = jest.fn(),
       latest = jest.fn();
-    const view = render(
+    const view = await render(
       <SingleDateField value="2024-02-10" onChange={first} />
     );
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
     );
-    view.rerender(<SingleDateField value="2024-02-10" onChange={latest} />);
-    await act(async () =>
-      fireEvent.press(screen.getByRole("button", { name: "11" }))
+    await view.rerender(
+      <SingleDateField value="2024-02-10" onChange={latest} />
+    );
+    await act(
+      async () =>
+        await fireEvent.press(screen.getByRole("button", { name: "11" }))
     );
     expect(first).not.toHaveBeenCalled();
     expect(latest).toHaveBeenCalledWith("2024-02-11");
-    await act(async () =>
-      fireEvent.press(
-        screen.getByRole("button", { name: "Choose transaction date" })
-      )
+    await act(
+      async () =>
+        await fireEvent.press(
+          screen.getByRole("button", { name: "Choose transaction date" })
+        )
     );
-    view.rerender(
+    await view.rerender(
       <SingleDateField value="2024-02-10" onChange={latest} disabled />
     );
-    await act(async () =>
-      fireEvent.press(screen.getByRole("button", { name: "12" }))
+    await act(
+      async () =>
+        await fireEvent.press(screen.getByRole("button", { name: "12" }))
     );
     expect(latest).toHaveBeenCalledTimes(1);
   }, 15000);

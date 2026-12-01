@@ -6,7 +6,6 @@ import {
   screen,
   waitFor
 } from "@testing-library/react-native";
-import { Modal } from "react-native";
 import { CategoryPicker, EntryAccountDropdown } from "../src/finance-picker";
 import {
   CategoryFailure,
@@ -73,18 +72,25 @@ async function press(name: string) {
     expect(screen.getByRole("button", { name })).toBeEnabled()
   );
   await act(async () => {
-    fireEvent.press(screen.getByRole("button", { name }));
+    await fireEvent.press(screen.getByRole("button", { name }));
   });
 }
 async function field(label: string, value: string) {
   await act(async () => {
-    fireEvent.changeText(screen.getByLabelText(label), value);
+    await fireEvent.changeText(screen.getByLabelText(label), value);
   });
+}
+// RNTL v14 exposes host elements only. The React Native jest mock renders Modal
+// as a host "Modal" element that keeps onRequestClose (system Back).
+function modalHost() {
+  const [modal] = screen.container.queryAll((node) => node.type === "Modal");
+  if (!modal) throw new Error("No modal is rendered.");
+  return modal;
 }
 async function openCategory(source: CategorySource, selectedId = "") {
   const onSelect = jest.fn<(id: string, rows: Category[]) => void>();
   const onClose = jest.fn<() => void>();
-  const view = render(
+  const view = await render(
     <CategoryPicker
       source={source}
       selectedId={selectedId}
@@ -115,7 +121,7 @@ describe("category picker", () => {
       const personal = await source.create("Personal root");
       await source.createChild!("Shared child", personal);
       const onSelect = jest.fn();
-      render(
+      await render(
         <CategoryPicker
           source={source}
           selectedId=""
@@ -380,7 +386,7 @@ describe("category picker", () => {
       .fn<CategorySource["list"]>()
       .mockRejectedValueOnce(new Error("private diagnostic"))
       .mockResolvedValue([]);
-    render(
+    await render(
       <CategoryPicker
         source={{
           ...source,
@@ -415,7 +421,7 @@ describe("category picker", () => {
     await press("Create and select category");
     await press("Cancel selection");
     expect(first.onClose).toHaveBeenCalledTimes(1);
-    first.unmount();
+    await first.unmount();
     const next = await openCategory(source);
     await act(async () => {
       pending.resolve("returned-root");
@@ -430,16 +436,16 @@ describe("category picker", () => {
     await press("Category: Root A");
     await press("Add subcategory under Root A");
     await act(async () => {
-      fireEvent(view.UNSAFE_getByType(Modal), "requestClose");
+      await fireEvent(modalHost(), "requestClose");
     });
     expect(screen.queryByLabelText("Category name")).toBeNull();
     expect(view.onClose).not.toHaveBeenCalled();
     await act(async () => {
-      fireEvent(view.UNSAFE_getByType(Modal), "requestClose");
+      await fireEvent(modalHost(), "requestClose");
     });
     expect(screen.getByLabelText("Search categories")).toBeVisible();
     await act(async () => {
-      fireEvent(view.UNSAFE_getByType(Modal), "requestClose");
+      await fireEvent(modalHost(), "requestClose");
     });
     expect(view.onClose).toHaveBeenCalledTimes(1);
   });
@@ -450,7 +456,7 @@ describe("entry account dropdown", () => {
     const all = await accounts.list();
     const cad = all.find((row) => row.id === accountId("CAD"))!;
     const onSelect = jest.fn();
-    render(
+    await render(
       <EntryAccountDropdown
         source={{
           ...accounts,
@@ -501,7 +507,7 @@ describe("entry account dropdown", () => {
       .mockResolvedValue([{ ...row, archivedAt: "2026-11-04T00:00:00Z" }]);
     const onSelect = jest.fn(),
       onClose = jest.fn();
-    render(
+    await render(
       <EntryAccountDropdown
         source={{ ...accounts, list }}
         currency={row.currency}
@@ -530,7 +536,7 @@ describe("entry account dropdown", () => {
       .mockImplementation(() => pending.promise);
     const onSelect = jest.fn(),
       onClose = jest.fn();
-    const view = render(
+    const view = await render(
       <EntryAccountDropdown
         source={{ ...accounts, list }}
         currency="CAD"
@@ -544,12 +550,12 @@ describe("entry account dropdown", () => {
     await press("Try again");
     await press("Test CAD · CAD");
     await act(async () => {
-      fireEvent(
+      await fireEvent(
         screen.getByLabelText("Account options"),
         "accessibilityEscape"
       );
     });
-    view.unmount();
+    await view.unmount();
     await act(async () => {
       pending.resolve(rows);
     });
@@ -568,7 +574,7 @@ it("excludes the other transfer account and rechecks archival before accepting a
   };
   let rows = [...all, to];
   const onSelect = jest.fn<(id: string, rows: Account[]) => void>();
-  render(
+  await render(
     <EntryAccountDropdown
       source={{ ...accounts, list: async () => rows }}
       currency="CAD"
