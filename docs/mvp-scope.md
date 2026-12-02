@@ -23,10 +23,11 @@ tracking and statement import are useful, understandable, and dependable.
 
 ### Identity and privacy
 
-- Register, sign in, and sign out from the avatar menu.
-- Support email/password and Google sign-in. A device stays signed in across app
-  restarts until sign-out or 30 days without use. Google-only accounts do not require a PocketFinance
-  password. Matching email addresses never merge accounts.
+- Sign in with Google (the first sign-in creates the account) and sign out from
+  the avatar menu.
+- Google is the only sign-in method (#161). A device stays signed in across app
+  restarts until sign-out or 30 days without use. Matching email addresses never
+  merge accounts.
 - Restore sessions from secure storage and revoke the current session on logout.
   Revoked sessions require sign-in again.
 - Isolate each user's records. A user can only create, read, update, archive, or
@@ -151,9 +152,9 @@ record income and expenses, organize them with categories, review a correct
 dashboard and history, import a supported CSV after previewing it, and retain
 exclusive access to their records. Core flows must have automated tests,
 documented error behavior, and no known critical privacy or authorization gap.
-Email/password and Google onboarding, safe account linking, and session restoration
-must be verified on supported development builds; Google cancellation or provider
-failure must leave email/password sign-in usable. See the
+Google onboarding and session restoration must be verified on supported
+development builds; Google cancellation or provider failure must leave the
+sign-in screen usable and the demo available. See the
 [authentication plan](authentication-plan.md) for the implementation sequence.
 
 ## Deferred-feature rules

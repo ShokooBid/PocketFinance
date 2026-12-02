@@ -45,8 +45,10 @@ Preserve existing configuration. Edit the ignored `.env`:
    node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
    ```
 
-4. Leave `GOOGLE_CLIENT_IDS` and `GOOGLE_PRESENTER_IDS` empty for password-only
-   development. Google setup is described below.
+4. Google is the only sign-in method. With `GOOGLE_CLIENT_IDS` and
+   `GOOGLE_PRESENTER_IDS` empty the API still starts in development, but nobody
+   can sign in; use the demo or set them up as described in
+   [Google sign-in](#google-sign-in). Production refuses to start without both.
 
 Never commit `.env`, signing secrets, credentials, or real financial data.
 Values prefixed with `EXPO_PUBLIC_` are visible to app users and must contain
@@ -72,7 +74,7 @@ npm run db:status
 
 Initialize the shared category catalog after migrations and before serving app
 traffic. `categories:init` is repeatable: it inserts missing approved catalog rows
-and rejects drift or visible-name conflicts. Registration does not copy categories.
+and rejects drift or visible-name conflicts. Sign-up does not copy categories.
 
 Optional fictional seeds require an explicit opt-in in PowerShell:
 
@@ -82,8 +84,8 @@ npm run db:seed
 Remove-Item Env:ALLOW_SYNTHETIC_SEED
 ```
 
-The seeded account is disabled and cannot sign in; register a synthetic identity
-through the app or API.
+The seeded account is disabled and cannot sign in; sign in with a Google test
+account on a development build instead.
 
 `docker compose stop db` stops the service; `docker compose up -d db` resumes it
 with its data intact. **`docker compose down --volumes` permanently deletes the
@@ -104,9 +106,11 @@ node --env-file=.env apps/api/dist/index.js
 ```
 
 The default address is `http://127.0.0.1:3000`. `GET /health` is public.
-`POST /v1/auth/register` and `POST /v1/auth/login` accept an email and password;
-registration requires a 12-128 character password. Send the returned access token
-as `Authorization: Bearer <accessToken>` to authenticated routes such as
+Sign-in is Google-only: the app gets a nonce from `POST /v1/auth/google/challenges`,
+asks Google for an ID token bound to it, and sends both to `POST /v1/auth/google`.
+The first sign-in creates the account. There are no password routes. Send the
+returned access token as `Authorization: Bearer <accessToken>` to authenticated
+routes such as
 `GET /v1/me`. The token is opaque and stays valid until `POST /v1/auth/logout`
 (optionally `{ "allSessions": true }`); there is no refresh step. See
 [docs/authentication-plan.md](docs/authentication-plan.md).
@@ -190,19 +194,27 @@ Run the API and mobile servers in separate terminals. The root `npm run dev`
 executes workspace scripts sequentially and does not start both long-running
 processes together.
 
-Register a synthetic user, explicitly confirm the permanent ledger currency,
-and create an active financial account before recording transactions. Opening
-balances affect account balances without becoming income.
+Sign in with a Google test account, explicitly confirm the permanent ledger
+currency, and create an active financial account before recording transactions.
+Opening balances affect account balances without becoming income.
 
 ### Google sign-in
 
-Password authentication works without a Google project. For Google, configure an
-OAuth consent screen with a test account and the relevant clients:
+Google is the only way to sign in, and it needs a native development build. The
+web preview and Expo Go can only open the demo, so locally the real API is
+reachable only from a development build. An Android development build can be made
+with EAS cloud build (`npx eas-cli build --profile development --platform android`)
+instead of a local Android toolchain.
+
+Configure an OAuth consent screen (Testing, with your test account added) and the
+relevant clients:
 
 - Web OAuth client: set `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` in mobile configuration
   and include that ID in the API's `GOOGLE_CLIENT_IDS`.
 - Android OAuth client: register `com.shokoobid.pocketfinance` and the development
-  build's SHA-1 signing fingerprint.
+  build's SHA-1 signing fingerprint (for EAS builds, from
+  `npx eas-cli credentials`). Put this client ID in `GOOGLE_PRESENTER_IDS`:
+  Android ID tokens name it as their presenter.
 - iOS OAuth client: register the same bundle identifier and set
   `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`.
 - API presenters: include the applicable authorized native/Web client IDs in
