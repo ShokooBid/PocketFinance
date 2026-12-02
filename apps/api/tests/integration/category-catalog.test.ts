@@ -14,6 +14,7 @@ import { categoryQuery } from "../../src/categories/contracts.js";
 import { transactionQuery } from "../../src/transactions/contracts.js";
 import { testAccount, testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle } from "../support/google-session.js";
 
 const database = disposableDatabase({ catalog: false }),
   db = database.db;
@@ -24,7 +25,6 @@ const root = manifest.find((item) => item.key === "food-drinks")!;
 const child = manifest.find((item) => item.key === "food-drinks.groceries")!;
 let auth: Awaited<ReturnType<typeof createAuthService>>;
 let firstInitialization: string;
-const password = "synthetic catalog passphrase";
 async function initializeCommand() {
   const result = await promisify(execFile)(
     process.execPath,
@@ -38,12 +38,15 @@ async function initializeCommand() {
   );
   return result.stdout;
 }
+async function googleSession(subject: string = randomUUID()) {
+  const tokens = await auth.googleLogin({
+    nonce: auth.challenge().nonce,
+    idToken: subject
+  });
+  return auth.authenticate(tokens.accessToken);
+}
 async function owner() {
-  const tokens = await auth.register(
-    `${randomUUID()}@example.invalid`,
-    password
-  );
-  const principal = await auth.authenticate(tokens.accessToken);
+  const principal = await googleSession();
   return {
     ...principal,
     accountId: (await testAccount(db, principal.userId)).id
@@ -69,11 +72,7 @@ async function post(
 beforeAll(async () => {
   await database.start();
   firstInitialization = await initializeCommand();
-  auth = await createAuthService(db, testConfig(), async (subject) => ({
-    subject,
-    email: `${subject}@example.invalid`,
-    verifiedEmail: true
-  }));
+  auth = await createAuthService(db, testConfig(), fakeGoogle);
 });
 afterAll(async () => {
   await database.close();
@@ -122,24 +121,13 @@ describe("shared approved category catalog", () => {
       })
     ).toEqual(before);
   });
-  it("shares the same rows across password/Google signup and login without category copies", async () => {
-    const email = `${randomUUID()}@example.invalid`;
-    const first = await auth.authenticate(
-      (await auth.register(email, password)).accessToken
-    );
-    const second = await owner();
-    await auth.login(email, password);
+  it("shares the same rows across Google sign-up and repeat sign-in without category copies", async () => {
     const subject = randomUUID();
-    const google = await auth.authenticate(
-      (
-        await auth.googleLogin({
-          nonce: auth.challenge().nonce,
-          idToken: subject
-        })
-      ).accessToken
-    );
-    await auth.googleLogin({ nonce: auth.challenge().nonce, idToken: subject });
-    for (const userId of [first.userId, second.userId, google.userId]) {
+    const first = await googleSession(subject);
+    const second = await owner();
+    const again = await googleSession(subject);
+    expect(again.userId).toBe(first.userId);
+    for (const userId of [first.userId, second.userId]) {
       expect(await db.category.count({ where: { userId } })).toBe(0);
       expect(
         (

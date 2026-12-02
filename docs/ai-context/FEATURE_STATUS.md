@@ -16,7 +16,7 @@ is still outstanding for most mobile flows; see
 
 | Feature                                          | Status | Evidence                                                                                                                                                      |
 | ------------------------------------------------ | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Email/password register, login, logout           | Done   | `api/src/auth/*`, `mobile/src/app/sign-in.tsx`, tests in both workspaces                                                                                      |
+| Google-only sign-in (first sign-in creates account), logout | Done   | `api/src/auth/*`, `mobile/src/sign-in-form.tsx`, tests in both workspaces; email/password removed in #161                                       |
 | Sessions until sign-out (opaque device token)    | Done   | migration `20261125…opaque_sessions`, `api/src/auth/service.ts`, `session-controller.ts`; replaced #123 refresh rotation                                     |
 | Session expiry after 30 days without use         | Done   | migration `20261130…session_idle_expiry`, `api/src/auth/session-policy.ts`, `SESSION_IDLE_DAYS` (#151)                                                       |
 | Google Sign-In                                   | Done (code) | API verification plus native client. **Requires OAuth setup and a dev build; not testable in Expo Go or on web.** Device acceptance is manual.             |

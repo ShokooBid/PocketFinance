@@ -33,9 +33,9 @@ apps/api/src/
   modules: auth, preferences, accounts, categories, transactions, transfers, history, dashboard, finance(names)
   generated/prisma/ (git-ignored, from `npm run db:generate`)
 apps/api/prisma/    schema.prisma, 20 migrations (Oct 17 – Nov 25 2026), seed.ts (opt-in synthetic)
-apps/api/tests/     unit tests (*.test.ts) + integration/ (real PostgreSQL), support/disposable.ts
+apps/api/tests/     unit tests (*.test.ts) + integration/ (real PostgreSQL), support/disposable.ts, support/google-session.ts (fake Google sign-in)
 apps/mobile/src/
-  app/              Expo Router routes: _layout, sign-in, sign-up (both via auth-form.tsx), (app)/{index=Add, transactions=History, overview, settings=Accounts, categories, import, transactions/[id], transfers/[id]}
+  app/              Expo Router routes: _layout, sign-in (Google + demo, via sign-in-form.tsx), (app)/{index=Add, transactions=History, overview, settings=Accounts, categories, import, transactions/[id], transfers/[id]}
   auth/             session-controller, transport (fetch + Zod + ClientFailure), secure-store, google(.native).ts
   *-data.ts         portable data adapters/schemas (live HTTP source + in-memory demo source)
   use-*.ts          state hooks (report, history, finance picker, account/transfer management)
@@ -53,7 +53,7 @@ from the unauthenticated auth bootstrap routes.
 | Area        | Routes                                                                                                                                                       |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Health      | `GET /health`                                                                                                                                                |
-| Auth        | `POST /v1/auth/register`, `/login`, `/google/challenges`, `/google`, `/logout` (`allSessions` flag); `GET /v1/me`                                          |
+| Auth        | `POST /v1/auth/google/challenges`, `/google`, `/logout` (`allSessions` flag); `GET /v1/me`. Google-only (#161)                                              |
 | Preferences | `GET`, `PATCH /v1/preferences` (permanent `entryCurrency`, `defaultAccountId`, derived `hasActiveAccounts`)                                                  |
 | Accounts    | `GET /v1/accounts`, `GET /v1/accounts/:id` (balance `asOf`), `POST /v1/accounts`, `PATCH /v1/accounts/:id`, `POST /v1/accounts/:id/archive`                |
 | Categories  | `GET /v1/categories`, `/recent`, `/last-used`, `/:id`; `POST /v1/categories`; `PATCH /:id`; `POST /:id/archive`                                              |
@@ -85,7 +85,7 @@ Supported currencies (`currencySchema`): CAD, USD, EUR, GBP, INR, JPY, KWD.
 
 | Model                                                    | Notes                                                                                                                                                                                |
 | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `User`                                                   | Email is unique. `passwordHash` is nullable for Google-only users. `googleSubject` (unique) is the verified Google `sub`. `disabledAt` blocks every session.                         |
+| `User`                                                   | Email is unique. `passwordHash` is legacy and unused (#161). `googleSubject` (unique) is the verified Google `sub`. `disabledAt` blocks every session.                         |
 | `Session`                                                | One signed-in device: `userId`, unique SHA-256 `tokenHash`, `createdAt`. No expiry; logout deletes the row. Google nonces are stateless HMAC values, not rows.                      |
 | `FinancePreferences`                                     | `entryCurrency` is null until chosen and then immutable (enforced by an SQL trigger). Optional default account.                                                                     |
 | `Account`                                                | Owned. Type is cash, bank, credit, or other. `currency` is immutable. `openingBalanceMinor` is fixed after creation. `openingDate` is editable up to the earliest posting. Archived via `archivedAt`. |

@@ -57,6 +57,18 @@ export function readConfig(environment: Record<string, string | undefined>) {
       "Configure explicit allowed CORS origins (HTTPS in production)."
     );
   }
+  const googleAudiences = split(value.GOOGLE_CLIENT_IDS);
+  const googlePresenters = split(value.GOOGLE_PRESENTER_IDS);
+  // Google is the only sign-in method. Android ID tokens always carry azp, so
+  // production needs presenters as well as audiences or every sign-in fails.
+  if (
+    value.NODE_ENV === "production" &&
+    (googleAudiences.length === 0 || googlePresenters.length === 0)
+  ) {
+    throw new Error(
+      "Configure GOOGLE_CLIENT_IDS and GOOGLE_PRESENTER_IDS in production."
+    );
+  }
   return {
     environment: value.NODE_ENV,
     host: value.HOST,
@@ -67,8 +79,8 @@ export function readConfig(environment: Record<string, string | undefined>) {
     ),
     challengeSeconds: value.CHALLENGE_TTL_SECONDS,
     sessionIdleMs: value.SESSION_IDLE_DAYS * 86_400_000,
-    googleAudiences: split(value.GOOGLE_CLIENT_IDS),
-    googlePresenters: split(value.GOOGLE_PRESENTER_IDS),
+    googleAudiences,
+    googlePresenters,
     origins
   };
 }

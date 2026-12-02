@@ -57,7 +57,7 @@ answers are in
 | Layer       | Technology                                                                                                                                              |
 | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Mobile      | Expo SDK ~58, React Native 0.88, React 19.3, Expo Router (typed routes), Expo SecureStore, react-native-nitro-google-signin, react-native-ui-datepicker, Zod 4 |
-| API         | Node 22 (≥22.13, `.nvmrc` 22.19.0), Fastify 5, fastify-type-provider-zod, @fastify/cors, rate-limit, swagger, argon2, jose, Zod 4                       |
+| API         | Node 22 (≥22.13, `.nvmrc` 22.19.0), Fastify 5, fastify-type-provider-zod, @fastify/cors, rate-limit, swagger, jose, Zod 4                       |
 | Persistence | PostgreSQL 16 (Docker Compose locally), Prisma 7.10 with the `@prisma/adapter-pg` driver adapter, hand-written SQL in migrations                         |
 | Tests       | API: Vitest (unit + integration). Mobile: Jest + jest-expo + RN Testing Library (unit), Vitest (integration against the real API + DB)                  |
 | Tooling     | npm 10.9.3 workspaces, ESLint 10 + typescript-eslint, Prettier 3, GitHub Actions, Dependabot                                                           |

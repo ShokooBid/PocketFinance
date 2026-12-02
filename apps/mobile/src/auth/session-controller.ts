@@ -158,33 +158,27 @@ export function createSessionController(
             });
         }
       }),
-    signIn: (
-      method: "login" | "register" | "google",
-      email = "",
-      password = ""
-    ) =>
+    // Google is the only sign-in method. A cancelled Google sheet returns
+    // without changing state.
+    signIn: () =>
       exclusive(async () => {
         if (state.status !== "signed-out") throw new ClientFailure("invalid");
         const generation = ++epoch;
         try {
-          let body: unknown = { email: email.trim().toLowerCase(), password };
-          if (method === "google") {
-            const { nonce } = await transport.send(
-              "POST",
-              "/v1/auth/google/challenges",
-              challengeSchema
-            );
-            current(generation);
-            const idToken = await googleProof(nonce);
-            current(generation);
-            if (!idToken) return;
-            body = { nonce, idToken };
-          }
+          const { nonce } = await transport.send(
+            "POST",
+            "/v1/auth/google/challenges",
+            challengeSchema
+          );
+          current(generation);
+          const idToken = await googleProof(nonce);
+          current(generation);
+          if (!idToken) return;
           const credentials = await transport.send(
             "POST",
-            `/v1/auth/${method}`,
+            "/v1/auth/google",
             credentialsSchema,
-            body
+            { nonce, idToken }
           );
           current(generation);
           const session: StoredSession = {

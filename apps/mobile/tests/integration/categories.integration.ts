@@ -38,6 +38,18 @@ const providerProofs = new Map<
   string,
   { subject: string; email: string; nonce: string }
 >();
+// A synthetic Google account: each sign-in returns a fresh nonce-bound proof
+// for the same subject, so separate devices can sign in as the same person.
+function googleAccount(
+  subject = `google-subject-${randomUUID()}`,
+  email = `${randomUUID()}@example.invalid`
+): GoogleProof {
+  return async (nonce) => {
+    const token = randomUUID();
+    providerProofs.set(token, { subject, email, nonce });
+    return token;
+  };
+}
 const fetcher: FetchRequest = async (input, options) => {
   const url = new URL(String(input));
   requests.push(`${options?.method ?? "GET"} ${url.pathname}`);
@@ -50,7 +62,8 @@ const fetcher: FetchRequest = async (input, options) => {
   });
   return new Response(result.body, { status: result.statusCode });
 };
-function device(proof: GoogleProof = async () => null) {
+// Each device signs in as a new Google account unless one is passed.
+function device(proof: GoogleProof = googleAccount()) {
   let disk: StoredSession | null = null;
   const store: CredentialStore = {
     read: async () => disk,
@@ -112,11 +125,7 @@ describe("authenticated mobile category flow", () => {
   it("uses v1 for personal hierarchy, fixed defaults, safe errors and session isolation", async () => {
     const d = device();
     await d.controller.restore();
-    await d.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic hierarchy password"
-    );
+    await d.controller.signIn();
     const state = d.controller.getSnapshot();
     if (state.status !== "authenticated") throw new Error("No session");
     const source = d.source();
@@ -157,11 +166,7 @@ describe("authenticated mobile category flow", () => {
     ).not.toBeNull();
     const other = device();
     await other.controller.restore();
-    await other.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic other hierarchy password"
-    );
+    await other.controller.signIn();
     const otherSource = other.source();
     expect((await otherSource.list()).every((row) => row.isDefault)).toBe(true);
     await expect(
@@ -181,7 +186,7 @@ describe("authenticated mobile category flow", () => {
     };
     const first = device(google);
     await first.controller.restore();
-    await first.controller.signIn("google");
+    await first.controller.signIn();
     const before = first.controller.getSnapshot();
     if (before.status !== "authenticated") throw new Error("No session");
     expect(before.user.methods).toEqual({ password: false, google: true });
@@ -190,7 +195,7 @@ describe("authenticated mobile category flow", () => {
     proofEmail = `${randomUUID()}@example.invalid`;
     const second = device(google);
     await second.controller.restore();
-    await second.controller.signIn("google");
+    await second.controller.signIn();
     const after = second.controller.getSnapshot();
     if (after.status !== "authenticated") throw new Error("No session");
     expect(after.user.id).toBe(before.user.id);
@@ -199,52 +204,35 @@ describe("authenticated mobile category flow", () => {
         (row) => row.name === "Google ledger category"
       )
     ).toBe(true);
-    // An existing password account is never taken over by a Google proof.
-    const passwordEmail = `${randomUUID()}@example.invalid`;
-    const owner = device();
-    await owner.controller.restore();
-    await owner.controller.signIn(
-      "register",
-      passwordEmail,
-      "synthetic other password"
-    );
-    const intruder = device(async (nonce) => {
-      const token = randomUUID();
-      providerProofs.set(token, {
-        subject: `other-${randomUUID()}`,
-        email: passwordEmail,
-        nonce
-      });
-      return token;
+    // An existing (legacy password) account is never taken over by a new
+    // Google subject with the same email.
+    const legacyEmail = `${randomUUID()}@example.invalid`;
+    await db.user.create({
+      data: { email: legacyEmail, passwordHash: "$argon2id$legacy-synthetic" }
     });
+    const intruder = device(
+      googleAccount(`other-${randomUUID()}`, legacyEmail)
+    );
     await intruder.controller.restore();
-    await expect(intruder.controller.signIn("google")).rejects.toMatchObject({
+    await expect(intruder.controller.signIn()).rejects.toMatchObject({
       kind: "invalid"
     });
     expect(intruder.controller.getSnapshot().status).toBe("signed-out");
-    expect(await db.user.count({ where: { email: passwordEmail } })).toBe(1);
+    expect(await db.user.count({ where: { email: legacyEmail } })).toBe(1);
   });
   it("revokes current/all-device sessions without affecting another owner or deleting ledger records", async () => {
-    const email = `${randomUUID()}@example.invalid`;
-    const first = device();
-    const second = device();
+    const account = googleAccount();
+    const first = device(account);
+    const second = device(account);
     const other = device();
     await Promise.all([
       first.controller.restore(),
       second.controller.restore(),
       other.controller.restore()
     ]);
-    await first.controller.signIn(
-      "register",
-      email,
-      "synthetic logout password"
-    );
-    await second.controller.signIn("login", email, "synthetic logout password");
-    await other.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic other password"
-    );
+    await first.controller.signIn();
+    await second.controller.signIn();
+    await other.controller.signIn();
     await first.source().create("Retained after sign out");
     const state = first.controller.getSnapshot();
     if (state.status !== "authenticated") throw new Error("No session");
@@ -258,7 +246,7 @@ describe("authenticated mobile category flow", () => {
     expect(
       (await second.source().list()).filter((row) => !row.isDefault)
     ).toHaveLength(1);
-    await first.controller.signIn("login", email, "synthetic logout password");
+    await first.controller.signIn();
     const oldSource = first.source();
     await second.controller.logout(true);
     expect(second.disk()).toBeNull();
@@ -285,11 +273,7 @@ describe("authenticated mobile category flow", () => {
   it("renders the real monthly API contract through the verified mobile client and isolates accounts", async () => {
     const alice = device();
     await alice.controller.restore();
-    await alice.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic dashboard passphrase"
-    );
+    await alice.controller.signIn();
     await alice.source().create("Dashboard fixture");
     const category = (await alice.source().list()).find(
       (row) => row.name === "Dashboard fixture"
@@ -389,11 +373,7 @@ describe("authenticated mobile category flow", () => {
     });
     const bob = device();
     await bob.controller.restore();
-    await bob.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic other passphrase"
-    );
+    await bob.controller.signIn();
     const other = bob.controller.getSnapshot();
     if (other.status !== "authenticated") throw new Error("No session");
     const otherTransactions = createApiTransactionSource(
@@ -420,11 +400,7 @@ describe("authenticated mobile category flow", () => {
     for (const currency of Object.keys(currencyExponents) as Currency[]) {
       const d = device();
       await d.controller.restore();
-      await d.controller.signIn(
-        "register",
-        `${randomUUID()}@example.invalid`,
-        "synthetic mobile passphrase"
-      );
+      await d.controller.signIn();
       await d.source().create("Transaction category");
       const category = (await d.source().list()).find((row) => !row.isDefault)!;
       const state = d.controller.getSnapshot();
@@ -483,11 +459,7 @@ describe("authenticated mobile category flow", () => {
   it("creates, validates, paginates, renames and archives while preserving history", async () => {
     const d = device();
     await d.controller.restore();
-    await d.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic mobile passphrase"
-    );
+    await d.controller.signIn();
     const source = d.source();
     await source.create("  Daily\tfood ");
     const original = (await source.list()).find(
@@ -543,11 +515,7 @@ describe("authenticated mobile category flow", () => {
   it("signs out and clears credentials after 30 days without use", async () => {
     const d = device();
     await d.controller.restore();
-    await d.controller.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic mobile passphrase"
-    );
+    await d.controller.signIn();
     expect(d.disk()).not.toBeNull();
     clock += 31 * 86_400_000;
     const restored = d.restart();
@@ -559,14 +527,13 @@ describe("authenticated mobile category flow", () => {
     expect(d.disk()).toBeNull();
   });
   it("restores after a long idle period, rejects revocation and isolates accounts", async () => {
-    const d = device();
+    // One phone, two people: the Google sheet returns whoever is chosen.
+    const alice = googleAccount();
+    const bob = googleAccount();
+    let chosen = alice;
+    const d = device((nonce) => chosen(nonce));
     await d.controller.restore();
-    const aliceEmail = `${randomUUID()}@example.invalid`;
-    await d.controller.signIn(
-      "register",
-      aliceEmail,
-      "synthetic mobile passphrase"
-    );
+    await d.controller.signIn();
     await d.source().create("Alice private category");
     const aliceId = (await d.source().list()).find((row) => !row.isDefault)!.id;
     // Just inside the 30-day inactivity window (#151).
@@ -588,11 +555,8 @@ describe("authenticated mobile category flow", () => {
     await expect(source.list()).rejects.toBeDefined();
     expect(restored.getSnapshot().status).toBe("signed-out");
     expect(d.disk()).toBeNull();
-    await restored.signIn(
-      "register",
-      `${randomUUID()}@example.invalid`,
-      "synthetic mobile passphrase"
-    );
+    chosen = bob;
+    await restored.signIn();
     const bobSource = d.source(restored);
     expect((await bobSource.list()).every((row) => row.isDefault)).toBe(true);
     await expect(bobSource.rename(aliceId, "Intrusion")).rejects.toMatchObject({
@@ -613,7 +577,8 @@ describe("authenticated mobile category flow", () => {
       })
     ).toBe(0);
     await expect(bobSource.list()).rejects.toMatchObject({ kind: "cancelled" });
-    await restored.signIn("login", aliceEmail, "synthetic mobile passphrase");
+    chosen = alice;
+    await restored.signIn();
     expect(
       (await d.source(restored).list())
         .filter((row) => !row.isDefault)

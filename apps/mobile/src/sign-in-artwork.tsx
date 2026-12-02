@@ -94,39 +94,6 @@ export function WalletIllustration({ size }: { size: number }) {
   );
 }
 
-export function SignInIcon({
-  kind
-}: {
-  kind: "email" | "lock" | "eye" | "eye-off";
-}) {
-  return (
-    <Svg width={22} height={22} viewBox="0 0 24 24" {...decorative}>
-      <Path
-        d={
-          kind === "email"
-            ? "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm0 1 8 6 8-6"
-            : kind === "lock"
-              ? "M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2Z"
-              : "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12Zm13 0a3 3 0 1 1-6 0 3 3 0 0 1 6 0"
-        }
-        fill="none"
-        stroke="#756184"
-        strokeWidth={1.7}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {kind === "eye-off" && (
-        <Path
-          d="m3 3 18 18"
-          stroke="#756184"
-          strokeWidth={1.7}
-          strokeLinecap="round"
-        />
-      )}
-    </Svg>
-  );
-}
-
 export function GoogleMark() {
   return (
     <Svg width={24} height={24} viewBox="0 0 24 24" {...decorative}>

@@ -14,8 +14,9 @@ placeholder. Use synthetic data when evaluating the app.
 
 ## What you can do
 
-- Sign in with email/password or Google on a configured native build, restore
-  sessions from secure device storage, and sign out from the avatar menu.
+- Sign in with Google on a configured native build (the first sign-in creates
+  the account), restore sessions from secure device storage, and sign out from
+  the avatar menu.
 - Choose a permanent ledger currency and manage financial accounts from the
   avatar menu. Set an opening balance at creation and edit the opening date to
   the day of the earliest transaction or transfer, or any earlier date.

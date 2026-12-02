@@ -7,7 +7,14 @@ import {
   type FetchRequest
 } from "../src/auth/transport";
 import { createApiCategorySource } from "../src/category-api";
-import { alice, credentials, harness, response, stored } from "./auth-fixtures";
+import {
+  alice,
+  credentials,
+  googleChallenge,
+  harness,
+  response,
+  stored
+} from "./auth-fixtures";
 
 const first = "20000000-0000-4000-8000-000000000001";
 const second = "20000000-0000-4000-8000-000000000002";
@@ -25,34 +32,7 @@ const category = (id: string, archived = false) => ({
   updatedAt: "2026-01-01T00:00:00Z"
 });
 
-describe("sign-in methods", () => {
-  it.each(["login", "register"] as const)(
-    "validates %s before mounting real data",
-    async (method) => {
-      const h = harness(null);
-      await h.controller.restore();
-      h.fetcher
-        .mockResolvedValueOnce(response(credentials()))
-        .mockResolvedValueOnce(response(alice));
-      await h.controller.signIn(
-        method,
-        "  ALICE@example.invalid ",
-        "synthetic password"
-      );
-      expect(h.fetcher.mock.calls[0]?.[1]?.body).toBe(
-        JSON.stringify({ email: alice.email, password: "synthetic password" })
-      );
-      expect(h.fetcher.mock.calls[0]?.[1]?.headers).not.toHaveProperty(
-        "Authorization"
-      );
-      expect(h.store.write).toHaveBeenCalledTimes(1);
-      expect(h.disk()).toEqual(stored());
-      expect(h.controller.getSnapshot()).toMatchObject({
-        status: "authenticated",
-        user: alice
-      });
-    }
-  );
+describe("Google sign-in", () => {
   it("exchanges nonce-bound Google proof for PocketFinance credentials", async () => {
     const h = harness(null);
     await h.controller.restore();
@@ -63,41 +43,62 @@ describe("sign-in methods", () => {
       )
       .mockResolvedValueOnce(response(credentials()))
       .mockResolvedValueOnce(response(alice));
-    await h.controller.signIn("google");
+    await h.controller.signIn();
     expect(h.proof).toHaveBeenCalledWith(nonce);
+    expect(h.fetcher.mock.calls[0]?.[0]).toMatch(
+      /\/v1\/auth\/google\/challenges$/
+    );
     expect(h.fetcher.mock.calls[0]?.[1]).not.toHaveProperty("body");
+    expect(h.fetcher.mock.calls[0]?.[1]?.headers).not.toHaveProperty(
+      "Authorization"
+    );
+    expect(h.fetcher.mock.calls[1]?.[0]).toMatch(/\/v1\/auth\/google$/);
     expect(h.fetcher.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({ nonce, idToken: "synthetic-provider-proof" })
     );
     expect(h.fetcher.mock.calls[2]?.[1]?.headers).toMatchObject({
       Authorization: "Bearer synthetic-access"
     });
+    expect(h.store.write).toHaveBeenCalledTimes(1);
+    expect(h.disk()).toEqual(stored());
     expect(JSON.stringify(h.disk())).not.toContain("synthetic-provider-proof");
+    expect(h.controller.getSnapshot()).toMatchObject({
+      status: "authenticated",
+      user: alice
+    });
   });
   it.each(["cancel", "failure"])(
-    "keeps email sign-in usable after Google %s",
+    "stays signed out and can retry after Google %s",
     async (outcome) => {
       const h = harness(null);
       await h.controller.restore();
-      h.fetcher.mockResolvedValueOnce(
-        response({ nonce: "n".repeat(43), expiresAt: "2026-10-26T12:05:00Z" })
-      );
+      h.fetcher.mockResolvedValueOnce(googleChallenge());
       if (outcome === "cancel") h.proof.mockResolvedValueOnce(null);
       else h.proof.mockRejectedValueOnce(new Error("private Google response"));
       await h.controller
-        .signIn("google")
+        .signIn()
         .catch((error) =>
           expect(failureMessage(error)).not.toContain("private")
         );
       expect(h.controller.getSnapshot().status).toBe("signed-out");
       expect(h.store.write).not.toHaveBeenCalled();
       h.fetcher
+        .mockResolvedValueOnce(googleChallenge())
         .mockResolvedValueOnce(response(credentials()))
         .mockResolvedValueOnce(response(alice));
-      await h.controller.signIn("login", alice.email, "synthetic password");
+      await h.controller.signIn();
       expect(h.controller.getSnapshot().status).toBe("authenticated");
     }
   );
+  it("refuses the removed password routes before any request", async () => {
+    const fetcher = jest.fn<FetchRequest>();
+    const transport = createTransport("https://api.example.invalid", fetcher);
+    for (const path of ["/v1/auth/register", "/v1/auth/login"])
+      await expect(
+        transport.send("POST", path, z.unknown(), {})
+      ).rejects.toMatchObject({ kind: "configuration" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });
 
 describe("category API adapter", () => {

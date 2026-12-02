@@ -10,6 +10,7 @@ import { createAccountService } from "../../src/accounts/service.js";
 import { createDashboardService } from "../../src/dashboard/service.js";
 import { testAccount, testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 // Written for the user to run. Only the existing disposable helper may migrate
 // its own random test schema; implementing this issue does not execute it.
@@ -22,9 +23,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -39,13 +38,7 @@ afterAll(async () => {
   }
 });
 async function owner() {
-  const email = `${randomUUID()}@example.invalid`;
-  const response = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic history passphrase" }
-  });
-  expect(response.statusCode, response.body).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   const account = await testAccount(db, user.id),
     destination = await testAccount(db, user.id);
@@ -54,7 +47,7 @@ async function owner() {
   });
   return {
     id: user.id,
-    token: response.json<{ accessToken: string }>().accessToken,
+    token,
     account,
     destination,
     category

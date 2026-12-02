@@ -30,8 +30,7 @@ export function failureMessage(error: unknown): string {
     network: "Cannot reach PocketFinance. Check your connection and try again.",
     server: "PocketFinance is temporarily unavailable. Try again later.",
     invalid: "Sign-in could not be verified. Please sign in again.",
-    validation:
-      "Check your email and password. New passwords need 12–128 characters.",
+    validation: "Some details aren’t valid. Check them and try again.",
     conflict:
       "Use your existing sign-in method. Accounts are not linked automatically.",
     unavailable: "This item is unavailable. Reload the list.",
@@ -42,8 +41,7 @@ export function failureMessage(error: unknown): string {
       "Sign-in is unavailable in this build. You can still explore the demo.",
     storage: "Secure storage is unavailable. Retry before continuing.",
     cancelled: "Sign-in was cancelled.",
-    provider:
-      "Google sign-in is unavailable. Try again or use email and password."
+    provider: "Google sign-in is unavailable. Try again later."
   };
   return messages[kind];
 }
@@ -94,7 +92,7 @@ export function createTransport(
       if (
         !origin ||
         !(
-          /^\/v1\/(?:me|preferences|auth\/(?:register|login|logout|google(?:\/challenges)?))$/.test(
+          /^\/v1\/(?:me|preferences|auth\/(?:logout|google(?:\/challenges)?))$/.test(
             path
           ) ||
           /^\/v1\/(?:accounts|categories)(?:\/[0-9a-f-]{36}(?:\/archive)?)?(?:\?[A-Za-z0-9=&_.%+-]+)?$/i.test(

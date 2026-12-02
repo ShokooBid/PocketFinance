@@ -58,8 +58,12 @@ change needs an issue and a doc update, as
 
 ## Auth and security
 
-- **Email/password plus Google, one opaque session per device (simplified
-  2026-11-25).** Passwords use Argon2 (`argon2`). Sign-in returns a random
+- **Google-only sign-in (#161, 2026-12-02), one opaque session per device
+  (simplified 2026-11-25).** Email/password was removed: Google already
+  verifies the email, so there is no email squatting, mailer or password
+  reset. `passwordHash` stays as an unused column. Production requires
+  `GOOGLE_CLIENT_IDS` and `GOOGLE_PRESENTER_IDS`. Accepted: no Sign in with
+  Apple yet, web/Expo Go demo-only. Sign-in returns a random
   256-bit token stored only as a SHA-256 hash in `Session`; it stays valid until
   logout (this device or all devices), the user is disabled, or
   `SESSION_IDLE_DAYS` (default 30) pass without use (#151). There are no JWTs,

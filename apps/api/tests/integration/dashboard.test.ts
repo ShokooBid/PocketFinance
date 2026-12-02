@@ -8,6 +8,7 @@ import { summarySchema } from "../../src/dashboard/contracts.js";
 import { createTransactionService } from "../../src/transactions/service.js";
 import { testConfig, testAccount } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 const database = disposableDatabase();
 const db = database.db;
@@ -24,19 +25,13 @@ const root = "/v1/dashboard/summary";
 const period = "from=2026-10-01&to=2026-10-31&currency=USD";
 const logs: string[] = [];
 async function owner(): Promise<Owner> {
-  const email = `${randomUUID()}@example.invalid`;
-  const response = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic dashboard password" }
-  });
-  expect(response.statusCode).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   const category = await db.category.create({
     data: { userId: user.id, name: "Synthetic category" }
   });
   return {
-    token: response.json().accessToken as string,
+    token,
     id: user.id,
     categoryId: category.id,
     accountId: (await testAccount(db, user.id, "USD")).id
@@ -46,9 +41,7 @@ async function owner(): Promise<Owner> {
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: {
       stream: new Writable({

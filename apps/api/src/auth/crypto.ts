@@ -4,36 +4,11 @@ import {
   randomBytes,
   timingSafeEqual
 } from "node:crypto";
-import argon2 from "argon2";
 
 // 256 bits of entropy, base64url (43 characters). Used for session tokens.
 export const randomToken = () => randomBytes(32).toString("base64url");
 export const tokenHash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
-export const hashPassword = (password: string) =>
-  argon2.hash(password, {
-    type: argon2.argon2id,
-    memoryCost: 19456,
-    timeCost: 2,
-    parallelism: 1
-  });
-
-// One adaptive operation also runs for absent, disabled and malformed credentials.
-export async function passwordVerifier() {
-  const dummyHash = await hashPassword(randomToken());
-  return async (hash: string | null | undefined, password: string) => {
-    if (!hash?.startsWith("$argon2id$")) {
-      await argon2.verify(dummyHash, password);
-      return false;
-    }
-    try {
-      return await argon2.verify(hash, password);
-    } catch {
-      await argon2.verify(dummyHash, password);
-      return false;
-    }
-  };
-}
 
 // Stateless Google sign-in nonce: "<expiry seconds>.<random>.<HMAC>". It binds a
 // Google ID token to a short window issued by this server without a table. It

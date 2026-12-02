@@ -167,7 +167,7 @@ inserts missing approved rows in one transaction and fails on drift or visible
 personal-name conflicts. It never adopts or renames personal data or silently
 rewrites shared metadata/timestamps. Catalog modifications require a deliberate
 reviewed maintenance deployment, with finance writes stopped. Synthetic seeds
-remain separate. Signup/password/Google/login/link never copy or initialize the
+remain separate. Google sign-up and sign-in never copy or initialize the
 catalog. Per-user provisioning, backfill and reconciliation commands are removed.
 Historical development-data preservation is not required; no reset is performed.
 Demo imports the same framework-free catalog and keeps personal data/recents in

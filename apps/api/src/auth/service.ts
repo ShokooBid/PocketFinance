@@ -1,14 +1,7 @@
 import type { PrismaClient, Prisma } from "../generated/prisma/client.js";
 import type { Config } from "../config.js";
 import { invalidCredentials } from "../errors.js";
-import {
-  hashPassword,
-  nonceValid,
-  passwordVerifier,
-  randomToken,
-  signNonce,
-  tokenHash
-} from "./crypto.js";
+import { nonceValid, randomToken, signNonce, tokenHash } from "./crypto.js";
 import type { GoogleVerifier } from "./google.js";
 import { idleCutoff, sessionActivity } from "./session-policy.js";
 
@@ -29,14 +22,13 @@ const uniqueFailure = (error: unknown) =>
 // all devices, the user being disabled, or SESSION_IDLE_DAYS without use.
 // Session rows are removed with deleteMany/updateMany: parallel requests and
 // logout can remove a row first, and the single-row methods would then throw.
+// Google is the only sign-in method. Async is kept so callers stay unchanged.
 export async function createAuthService(
   db: PrismaClient,
   config: Config,
   google: GoogleVerifier,
   clock = () => new Date()
 ) {
-  const verifyPassword = await passwordVerifier();
-
   async function findEmail(email: string) {
     const matches = await db.$queryRaw<
       { id: string }[]
@@ -106,32 +98,6 @@ export async function createAuthService(
     };
   }
 
-  async function register(email: string, password: string) {
-    const hash = await hashPassword(password);
-    if (await findEmail(email)) throw invalidCredentials();
-    try {
-      return await db.$transaction(async (tx) => {
-        const user = await tx.user.create({
-          data: { email: email.trim().toLowerCase(), passwordHash: hash }
-        });
-        return issue(tx, user.id);
-      });
-    } catch (error) {
-      if (uniqueFailure(error)) throw invalidCredentials();
-      throw error;
-    }
-  }
-
-  async function login(email: string, password: string) {
-    const user = await findEmail(email);
-    const valid = await verifyPassword(
-      user?.disabledAt ? null : user?.passwordHash,
-      password
-    );
-    if (!valid || !user || user.disabledAt) throw invalidCredentials();
-    return db.$transaction((tx) => issue(tx, user.id));
-  }
-
   async function googleLogin(input: GoogleInput) {
     // Reject forged or expired nonces before any provider I/O.
     if (!nonceValid(config.nonceKey, input.nonce, clock()))
@@ -142,7 +108,8 @@ export async function createAuthService(
       where: { googleSubject: proof.subject }
     });
     if (existing) return db.$transaction((tx) => issue(tx, existing.id));
-    // Never merge by email: a matching password account must sign in with it.
+    // Never merge by email: an existing account with this email (for example a
+    // legacy password account) is not taken over by a new Google subject.
     if (!proof.email || !proof.verifiedEmail || (await findEmail(proof.email)))
       throw invalidCredentials();
     try {
@@ -186,8 +153,6 @@ export async function createAuthService(
   }
 
   return {
-    register,
-    login,
     googleLogin,
     authenticate,
     challenge,

@@ -1,5 +1,5 @@
-import { AuthForm } from "../auth-form";
+import { SignInForm } from "../sign-in-form";
 
 export default function SignInScreen() {
-  return <AuthForm mode="sign-in" />;
+  return <SignInForm />;
 }

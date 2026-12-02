@@ -8,6 +8,10 @@ import { createPreferencesService } from "../../../api/src/preferences/service.j
 import { createTransactionService } from "../../../api/src/transactions/service.js";
 import { createTransferService } from "../../../api/src/transfers/service.js";
 import { disposableDatabase } from "../../../api/tests/support/disposable.js";
+import {
+  fakeGoogle,
+  googleSignIn
+} from "../../../api/tests/support/google-session.js";
 import { testConfig } from "../../../api/tests/fixtures.js";
 import { createApiTransactionSource } from "../../src/transaction-api";
 import { createApiTransferSource } from "../../src/transfer-data";
@@ -24,9 +28,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls.");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -39,13 +41,7 @@ beforeAll(async () => {
 });
 
 it("round-trips atomic transfers through the mobile adapter and reconciles a lost response", async () => {
-  const email = `${randomUUID()}@example.invalid`;
-  const registration = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic transfer passphrase" }
-  });
-  expect(registration.statusCode).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   await createPreferencesService(db).update(user.id, { entryCurrency: "CAD" });
   const accounts = createAccountService(db),
@@ -83,13 +79,7 @@ it("round-trips atomic transfers through the mobile adapter and reconciles a los
   const transport = createTransport("https://api.example.invalid", fetcher);
   const client: Transport = {
     send: (method, path, schema, body) =>
-      transport.send(
-        method,
-        path,
-        schema,
-        body,
-        registration.json().accessToken
-      )
+      transport.send(method, path, schema, body, token)
   };
   const api = createApiTransferSource(client),
     accountApi = createApiAccountSource(client);
@@ -135,18 +125,12 @@ afterAll(async () => {
 });
 
 it("round-trips real merchant-free data, reconciles a lost response with the original key", async () => {
-  const email = `${randomUUID()}@example.invalid`;
-  const registration = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic mobile passphrase" }
-  });
-  expect(registration.statusCode).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   const category = await db.category.create({
     data: { userId: user.id, name: "Food" }
   });
-  // Registration no longer chooses CAD implicitly. This fixture must complete
+  // Sign-up no longer chooses CAD implicitly. This fixture must complete
   // the same permanent-currency prerequisite as the real account setup flow.
   await createPreferencesService(db).update(user.id, { entryCurrency: "CAD" });
   const account = await createAccountService(db).create(user.id, {
@@ -178,13 +162,7 @@ it("round-trips real merchant-free data, reconciles a lost response with the ori
   const transport = createTransport("https://api.example.invalid", fetcher);
   const client: Transport = {
     send: (method, path, schema, body) =>
-      transport.send(
-        method,
-        path,
-        schema,
-        body,
-        registration.json().accessToken
-      )
+      transport.send(method, path, schema, body, token)
   };
   const api = createApiTransactionSource(client);
   const original = Object.freeze({

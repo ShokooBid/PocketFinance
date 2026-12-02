@@ -9,8 +9,9 @@ export const now = Date.parse("2026-10-26T12:00:00Z");
 export const alice = {
   id: "10000000-0000-4000-8000-000000000001",
   email: "alice@example.invalid",
-  emailVerified: false,
-  methods: { password: true, google: false }
+  // Google-only sign-in: every real user has a Google-verified email.
+  emailVerified: true,
+  methods: { password: false, google: true }
 };
 export const bob = {
   ...alice,
@@ -32,6 +33,9 @@ export function response(data: unknown, status = 200): Response {
     json: async () => data
   } as Response;
 }
+// The API's Google challenge response; the harness proof then signs it.
+export const googleChallenge = () =>
+  response({ nonce: "n".repeat(43), expiresAt: "2026-10-26T12:05:00Z" });
 export function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason?: unknown) => void;

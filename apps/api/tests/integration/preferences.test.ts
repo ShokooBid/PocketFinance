@@ -7,20 +7,19 @@ import { createAccountService } from "../../src/accounts/service.js";
 import { createTransactionService } from "../../src/transactions/service.js";
 import { testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 const database = disposableDatabase();
 const db = database.db;
 const preferences = createPreferencesService(db);
 const accounts = createAccountService(db);
 let app: Awaited<ReturnType<typeof buildApp>>;
-type Owner = { id: string; token: string; email: string };
+type Owner = { id: string; token: string; email: string; subject: string };
 
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls.");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -37,20 +36,12 @@ afterAll(async () => {
   }
 });
 async function owner(): Promise<Owner> {
-  const email = `${randomUUID()}@example.invalid`;
-  const result = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: {
-      email,
-      password: "synthetic permanent currency password"
-    }
-  });
-  expect(result.statusCode).toBe(201);
+  const { email, token, subject } = await googleSignIn(app);
   return {
     id: (await db.user.findUniqueOrThrow({ where: { email } })).id,
-    token: result.json().accessToken,
-    email
+    token,
+    email,
+    subject
   };
 }
 function request(
@@ -136,19 +127,10 @@ describe("permanent currency and derived account readiness", () => {
       bob = await owner();
     await request(alice, "PATCH", undefined, { entryCurrency: "KWD" });
     await request(alice, "POST", "/v1/auth/logout", {});
-    const login = await app.inject({
-      method: "POST",
-      url: "/v1/auth/login",
-      payload: {
-        email: alice.email,
-        password: "synthetic permanent currency password"
-      }
-    });
-    expect(login.statusCode).toBe(200);
+    const again = await googleSignIn(app, alice.subject);
     expect(
-      (
-        await request({ ...alice, token: login.json().accessToken }, "GET")
-      ).json().entryCurrency
+      (await request({ ...alice, token: again.token }, "GET")).json()
+        .entryCurrency
     ).toBe("KWD");
     expect(
       (await createPreferencesService(db).get(alice.id)).entryCurrency

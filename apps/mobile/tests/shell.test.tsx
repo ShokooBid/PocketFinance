@@ -25,6 +25,7 @@ import {
 } from "./date-picker-fixtures";
 import * as sessionModule from "../src/session";
 import * as runtime from "../src/auth/runtime";
+import * as googleModule from "../src/auth/google";
 import {
   alice,
   bob,
@@ -628,7 +629,12 @@ describe("session navigation", () => {
   it("connects categories only after login and clears visible data and pending reads on account change", async () => {
     const originalUrl = process.env.EXPO_PUBLIC_API_URL;
     process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
+    jest.spyOn(googleModule, "googleConfigured").mockReturnValue(true);
     const h = harness(null);
+    // The first Google sign-in is Alice, the second Bob.
+    h.proof
+      .mockResolvedValueOnce("synthetic-alice-proof")
+      .mockResolvedValueOnce("synthetic-bob-proof");
     jest.mocked(runtime.createRuntimeSession).mockReturnValue(h.controller);
     let owner = alice;
     let delayedCategories: Promise<Response> | null = null;
@@ -648,9 +654,14 @@ describe("session navigation", () => {
     h.fetcher.mockImplementation(async (url, options) => {
       const request = new URL(String(url));
       const path = request.pathname;
-      if (path === "/v1/auth/login") {
-        const body = JSON.parse(String(options?.body)) as { email: string };
-        owner = body.email === bob.email ? bob : alice;
+      if (path === "/v1/auth/google/challenges")
+        return response(
+          { nonce: "n".repeat(43), expiresAt: "2026-10-26T12:05:00Z" },
+          201
+        );
+      if (path === "/v1/auth/google") {
+        const body = JSON.parse(String(options?.body)) as { idToken: string };
+        owner = body.idToken === "synthetic-bob-proof" ? bob : alice;
         return response(credentials(owner.id));
       }
       if (path === "/v1/me") return response(owner);
@@ -714,9 +725,7 @@ describe("session navigation", () => {
     try {
       await openShell();
       expect(h.fetcher).not.toHaveBeenCalled();
-      await field("Email address", alice.email);
-      await field("Password", "synthetic password");
-      await press("Sign in with email");
+      await press("Continue with Google");
       await screen.findByRole("header", { name: "New transaction screen" });
       await waitFor(() =>
         expect(screen.getByLabelText("Note (optional)")).toHaveProp(
@@ -737,9 +746,7 @@ describe("session navigation", () => {
       expect(
         screen.queryByRole("button", { name: "Confirm discard draft" })
       ).toBeNull();
-      await field("Email address", bob.email);
-      await field("Password", "synthetic password");
-      await press("Sign in with email");
+      await press("Continue with Google");
       await screen.findByRole("header", { name: "New transaction screen" });
       expect(screen.getByLabelText("Note (optional)")).toHaveProp("value", "");
       await tap(screen.getByRole("link", { name: "Overview" }));
@@ -775,26 +782,24 @@ describe("session navigation", () => {
     ).toBeNull();
   });
 
-  it("starts signed out with native authentication unavailable when unconfigured", async () => {
+  it("starts signed out with only the demo available when unconfigured", async () => {
     await openShell();
     expect(shell.getPathname()).toBe("/sign-in");
-    expect(screen.getByLabelText("Email address")).toHaveProp(
-      "editable",
-      false
-    );
-    expect(screen.getByLabelText("Password")).toHaveProp(
-      "secureTextEntry",
-      true
-    );
-    expect(screen.getByLabelText("Password")).toHaveProp("editable", false);
-    expect(
-      screen.getByRole("button", { name: "Sign in with email" })
-    ).toBeDisabled();
-    expect(shell.getPathname()).toBe("/sign-in");
+    expect(screen.queryByLabelText("Email address")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
     expect(
       screen.queryByRole("button", { name: "Continue with Google" })
     ).toBeNull();
-    expect(shell.getPathname()).toBe("/sign-in");
+    expect(
+      screen.getByText(
+        "Sign-in isn’t available in this preview. You can explore the demo above."
+      )
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", {
+        name: "Explore demo screens without signing in"
+      })
+    ).toBeEnabled();
   });
 
   it.each(["/", "/transactions", "/categories", "/import", "/settings"])(
@@ -808,27 +813,30 @@ describe("session navigation", () => {
     }
   );
 
-  it("switches between sign-in and create account without stacking history", async () => {
+  it("has no create-account route", async () => {
     await openShell("/sign-up");
     expect(
-      screen.getByRole("header", { name: "Create account screen" })
+      screen.getByRole("header", { name: "Page not found screen" })
     ).toBeVisible();
-    await tap(screen.getByRole("link", { name: "Go to sign in" }));
-    expect(shell.getPathname()).toBe("/sign-in");
-    expect(router.canGoBack()).toBe(false);
-    await tap(screen.getByRole("link", { name: "Go to create account" }));
-    expect(shell.getPathname()).toBe("/sign-up");
-    expect(router.canGoBack()).toBe(false);
+    expect(
+      screen.queryByRole("header", { name: "Create account screen" })
+    ).toBeNull();
   });
 
-  it("registers from create account and continues to currency setup", async () => {
+  it("signs in with Google for the first time and continues to currency setup", async () => {
     const originalUrl = process.env.EXPO_PUBLIC_API_URL;
     process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
+    jest.spyOn(googleModule, "googleConfigured").mockReturnValue(true);
     const h = harness(null);
     jest.mocked(runtime.createRuntimeSession).mockReturnValue(h.controller);
     h.fetcher.mockImplementation(async (url) => {
       const path = new URL(String(url)).pathname;
-      if (path === "/v1/auth/register") return response(credentials(), 201);
+      if (path === "/v1/auth/google/challenges")
+        return response(
+          { nonce: "n".repeat(43), expiresAt: "2026-10-26T12:05:00Z" },
+          201
+        );
+      if (path === "/v1/auth/google") return response(credentials());
       if (path === "/v1/me") return response(alice);
       if (path === "/v1/preferences")
         return response({
@@ -839,20 +847,19 @@ describe("session navigation", () => {
       return response({ items: [], nextCursor: null });
     });
     try {
-      await openShell("/sign-up");
-      await field("Email address", alice.email);
-      await field("Password", "synthetic password");
-      await press("Create account with email");
+      await openShell("/sign-in");
+      await press("Continue with Google");
       expect(
         await screen.findByRole("header", {
           name: "Choose your currency screen"
         })
       ).toBeVisible();
+      expect(h.proof).toHaveBeenCalledWith("n".repeat(43));
       expect(
         h.fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname)
-      ).toContain("/v1/auth/register");
-      await navigate(() => router.push("/sign-up"));
-      expect(shell.getPathname()).not.toBe("/sign-up");
+      ).toContain("/v1/auth/google");
+      await navigate(() => router.push("/sign-in"));
+      expect(shell.getPathname()).not.toBe("/sign-in");
     } finally {
       if (originalUrl === undefined) delete process.env.EXPO_PUBLIC_API_URL;
       else process.env.EXPO_PUBLIC_API_URL = originalUrl;

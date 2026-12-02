@@ -39,7 +39,7 @@ Expo mobile app  ── HTTPS/JSON ──>  Fastify REST API  ──>  PostgreSQ
 - Authorization is enforced server-side on every read and write. Client-side
   filtering or hidden UI is never an authorization control.
 - The app communicates with the API only over HTTPS in production. Secrets,
-  database credentials, password hashes, session token hashes, and provider keys remain
+  database credentials, session token hashes, and provider keys remain
   on the server and are never bundled with the mobile app.
 
 ## REST and versioning
@@ -151,7 +151,7 @@ Expo mobile app  ── HTTPS/JSON ──>  Fastify REST API  ──>  PostgreSQ
   children require shared roots. Enforce exactly two levels and active ancestors.
   Visible active sibling names conflict across shared/current-user scopes, while
   different users may reuse personal names. Shared roots/default keys have
-  explicit uniqueness despite NULL ownership. Signup/login/link create no copies.
+  explicit uniqueness despite NULL ownership. Sign-up and sign-in create no copies.
 - Run categories:init after migrations and before traffic. The repeatable
   initializer uses permanent manifest IDs/keys and rejects drift or collisions;
   shared catalog edits are deliberate deployment changes. Synthetic seeds remain
@@ -198,11 +198,11 @@ and [verification record](mobile-redesign/verification.md#issue-117-overview-rep
 
 ## Authentication and sessions
 
-- The MVP supports both first-party email/password and Google sign-in. This
-  decision was expanded on 2026-10-19. Both methods establish PocketFinance-owned
-  sessions and resolve to the same stable user ID; finance ownership is unchanged.
-- Passwords use a modern adaptive hash (planned: Argon2id). A Google-only user
-  has a null password hash. Null, malformed, or disabled credentials fail closed.
+- Google is the only sign-in method (#161, 2026-12-02; email/password from
+  2026-10-19 was removed). The first Google sign-in creates the account, and it
+  establishes a PocketFinance-owned session; finance ownership is unchanged.
+  `User.passwordHash` is kept but unused. Production requires the Google client
+  ID lists. Web and Expo Go can only open the demo.
 - Google identity is identified by the verified subject (`User.googleSubject`),
   never email alone. The server validates the provider proof and a server-signed
   nonce. Matching email addresses never link or merge accounts, and there is no
@@ -216,7 +216,7 @@ and [verification record](mobile-redesign/verification.md#issue-117-overview-rep
   storage, source control, analytics payloads, screenshots, or logs.
 - Authentication endpoints are rate-limited and return generic credential errors
   that do not reveal whether an account exists.
-- The backend implements password/Google proofs, server-checked access and
+- The backend implements Google proofs, server-checked access and
   revocation. Mobile restoration uses the session controller and secure-store
   adapter; native provider/device acceptance is tracked separately from mocked tests.
 - See [Authentication plan](authentication-plan.md) for the session model,

@@ -15,7 +15,7 @@ Only identity information crosses it; financial records are not sent to Google.
 
 Protected assets include transaction data, categories, financial accounts/opening
 balances, permanent currency choices, statement drafts/provenance, account identity,
-password hashes, session token hashes, database credentials and operational logs.
+session token hashes, database credentials and operational logs.
 
 Reporting in #117 keeps aggregate reads scoped to the authenticated owner and one
 account currency. `allDates=true` intentionally removes only the date constraint;
@@ -30,7 +30,7 @@ documents the executed ownership/currency tests and outstanding device checks.
 
 | Threat                                                                                      | Primary mitigation                                                                                                                                                                                                                        | Residual risk / verification                                                                                                                                                                                             |
 | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Account takeover through password guessing or credential stuffing                           | Adaptive password hashing, strength rules, generic login failures, per-account/IP rate limits, immediate server-side session revocation (device or all devices)                                                                              | Users may reuse compromised passwords. Test rate limits, generic errors and logout revocation.                                                                                                                          |
+| Account takeover through password guessing or credential stuffing                           | Not applicable since #161: there are no PocketFinance passwords. Sign-in is Google-only, so password strength, reuse and recovery are Google's responsibility; sessions still revoke immediately (device or all devices) | **Accepted risks (#161):** no Sign in with Apple yet (App Store 4.8, needed before an iOS release); web and Expo Go are demo-only; legacy local password-only accounts cannot sign in. Test that `/v1/auth/register` and `/login` return 404. |
 | Forged or replayed Google login proof                                                       | Verify signature, issuer, configured audience/authorized presenter, expiry and a server-signed, short-lived nonce on the server using a maintained library; use the provider subject as identity                                                    | Nonces are stateless and not single-use: a captured ID token can be replayed within the nonce window (default 5 min). Test wrong client, expiry, signature, forged/expired nonces, unavailable keys and outages. |
 | Account takeover through automatic email linking                                            | No linking flow exists; a Google proof whose email matches an existing account is rejected. `User.googleSubject` is unique and never reassigned                                                                         | Test matching-email collisions, unverified email claims and concurrent first sign-in. Linking, recovery and merging are deferred.                                                                                        |
 | Stolen session token                                                                        | Store only hashes server-side; HTTPS only; OS secure storage on device; never log tokens; all-device sign-out and `disabledAt` revoke immediately; sessions expire after `SESSION_IDLE_DAYS` (default 30) without use (#151)                | **Accepted risk:** tokens do not rotate, so a copied token works until sign-out or 30 days without use, and reuse is not detected while it is used. Test idle expiry boundaries, hourly `lastUsedAt` touch and sign-in cleanup. |
@@ -70,6 +70,7 @@ documents the executed ownership/currency tests and outstanding device checks.
   storage/restoration and device behavior remain Issues #11/#21/#22. Future finance
   routes must still prove owner scoping per endpoint; authentication alone is not
   authorization for a client-supplied resource ID.
-- Rate limiting is currently process-local (per IP and normalized password account).
+- Rate limiting is currently process-local and per IP; since #161 the Google
+  sign-in routes rely on it alone (there is no per-account limiter).
   Deploying multiple API workers requires a shared limiter. Proxy trust defaults
   off; configure trusted ingress deliberately before deploying behind a proxy.
