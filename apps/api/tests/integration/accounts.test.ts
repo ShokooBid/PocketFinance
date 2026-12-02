@@ -9,6 +9,7 @@ import { createTransactionService } from "../../src/transactions/service.js";
 import { createTransferService } from "../../src/transfers/service.js";
 import { testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 const database = disposableDatabase();
 const db = database.db;
@@ -27,9 +28,7 @@ const input = (extra: object = {}) => ({
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls.");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -45,19 +44,10 @@ afterAll(async () => {
   }
 });
 async function owner(currency: "CAD" | "USD" = "CAD"): Promise<Owner> {
-  const email = `${randomUUID()}@example.invalid`;
-  const response = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic account passphrase" }
-  });
-  expect(response.statusCode, response.body).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const id = (await db.user.findUniqueOrThrow({ where: { email } })).id;
   await preferences.update(id, { entryCurrency: currency });
-  return {
-    id,
-    token: response.json().accessToken
-  };
+  return { id, token };
 }
 function request(
   user: Owner,

@@ -9,6 +9,7 @@ import { createCategoryService } from "../../src/categories/service.js";
 import { createDashboardService } from "../../src/dashboard/service.js";
 import { testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 const database = disposableDatabase(),
   db = database.db;
@@ -26,9 +27,7 @@ type Owner = {
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls.");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -47,13 +46,7 @@ afterAll(async () => {
   }
 });
 async function owner(currency: "CAD" | "JPY" | "KWD" = "CAD"): Promise<Owner> {
-  const email = `${randomUUID()}@example.invalid`;
-  const response = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic transaction password" }
-  });
-  expect(response.statusCode, response.body).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const { id } = await db.user.findUniqueOrThrow({ where: { email } });
   const category = await db.category.create({
     data: { userId: id, name: "Food" }
@@ -68,7 +61,7 @@ async function owner(currency: "CAD" | "JPY" | "KWD" = "CAD"): Promise<Owner> {
   });
   return {
     id,
-    token: response.json().accessToken,
+    token,
     categoryId: category.id,
     accountId: account.id
   };

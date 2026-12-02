@@ -13,6 +13,7 @@ import {
 } from "../../src/transfers/contracts.js";
 import { testConfig } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 // This suite migrates ONLY the helper's random disposable schema when you run it.
 const database = disposableDatabase(),
@@ -32,9 +33,7 @@ const base = "/v1/transfers";
 beforeAll(async () => {
   await database.start();
   const config = testConfig(),
-    auth = await createAuthService(db, config, async () => {
-      throw new Error("No provider calls.");
-    });
+    auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
@@ -53,13 +52,7 @@ afterAll(async () => {
   }
 });
 async function owner(): Promise<Owner> {
-  const email = `${randomUUID()}@example.invalid`,
-    result = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: { email, password: "synthetic transfer passphrase" }
-    });
-  expect(result.statusCode, result.body).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const { id } = await db.user.findUniqueOrThrow({ where: { email } });
   await preferences.update(id, { entryCurrency: "CAD" });
   const account = {
@@ -79,7 +72,7 @@ async function owner(): Promise<Owner> {
   });
   return {
     id,
-    token: result.json().accessToken,
+    token,
     from: from.id,
     to: to.id,
     categoryId: category.id

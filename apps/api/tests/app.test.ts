@@ -7,6 +7,8 @@ import { readConfig } from "../src/config.js";
 import { testConfig } from "./fixtures.js";
 
 const apps: Awaited<ReturnType<typeof buildApp>>[] = [];
+// Well-formed but never-issued Google sign-in nonce (passes the body schema).
+const syntheticNonce = `9999999999.${"A".repeat(22)}.${"A".repeat(43)}`;
 afterEach(async () => {
   await Promise.all(apps.splice(0).map((app) => app.close()));
 });
@@ -34,36 +36,52 @@ describe("Fastify foundation", () => {
       response.headers["x-request-id"]
     );
   });
-  it("rejects weak passwords, extra fields and malformed JSON without echoing values", async () => {
+  it("rejects malformed sign-in bodies, extra fields and malformed JSON without echoing values", async () => {
     const app = await setup();
     for (const payload of [
-      { email: "synthetic@example.invalid", password: "short" },
+      { nonce: "synthetic-bad-nonce", idToken: "synthetic-private-token" },
       {
-        email: "synthetic@example.invalid",
-        password: "long synthetic password",
+        nonce: syntheticNonce,
+        idToken: "synthetic-private-token",
         userId: "injected"
       }
     ]) {
       const response = await app.inject({
         method: "POST",
-        url: "/v1/auth/register",
+        url: "/v1/auth/google",
         payload
       });
       expect(response.statusCode).toBe(422);
-      expect(response.body).not.toContain("synthetic@example.invalid");
+      expect(response.body).not.toContain("synthetic-private-token");
     }
     const malformed = await app.inject({
       method: "POST",
-      url: "/v1/auth/login",
+      url: "/v1/auth/google",
       headers: { "content-type": "application/json" },
-      payload: '{"password":"sensitive"'
+      payload: '{"idToken":"sensitive"'
     });
     expect(malformed.statusCode).toBe(400);
     expect(malformed.body).not.toContain("sensitive");
   });
+  it("no longer serves password registration or login", async () => {
+    const app = await setup();
+    for (const path of ["register", "login"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: `/v1/auth/${path}`,
+        payload: {
+          email: "synthetic@example.invalid",
+          password: "synthetic long passphrase"
+        }
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.json().error.code).toBe("NOT_FOUND");
+      expect(response.body).not.toContain("synthetic@example.invalid");
+    }
+  });
   it("maps missing auth, unknown routes and unhandled errors into safe envelopes", async () => {
     const app = await setup({
-      login: async () => {
+      googleLogin: async () => {
         throw new Error("SQL secret synthetic-password");
       }
     } as unknown as AuthService);
@@ -72,11 +90,8 @@ describe("Fastify foundation", () => {
     expect(unknown.statusCode).toBe(404);
     const failure = await app.inject({
       method: "POST",
-      url: "/v1/auth/login",
-      payload: {
-        email: "synthetic@example.invalid",
-        password: "synthetic-password"
-      }
+      url: "/v1/auth/google",
+      payload: { nonce: syntheticNonce, idToken: "synthetic-password" }
     });
     expect(failure.statusCode).toBe(500);
     expect(failure.json()).toEqual({
@@ -100,7 +115,7 @@ describe("Fastify foundation", () => {
     ).toBe(403);
     const allowed = await app.inject({
       method: "OPTIONS",
-      url: "/v1/auth/login",
+      url: "/v1/auth/google",
       headers: {
         origin: "https://app.example.invalid",
         "access-control-request-method": "POST"
@@ -111,25 +126,30 @@ describe("Fastify foundation", () => {
       "https://app.example.invalid"
     );
   });
-  it("rate limits IPs and normalized accounts", async () => {
-    const login = vi.fn(async () => {
+  it("rate limits sign-in attempts per IP", async () => {
+    const googleLogin = vi.fn(async () => {
       throw invalidCredentials();
     });
-    const app = await setup({ login } as unknown as AuthService);
-    for (let i = 0; i < 11; i++) {
+    const app = await setup({ googleLogin } as unknown as AuthService, {
+      logger: false,
+      rateLimitMax: 3
+    });
+    for (let i = 0; i < 4; i++) {
       const response = await app.inject({
         method: "POST",
-        url: "/v1/auth/login",
-        remoteAddress: `127.0.0.${i + 1}`,
-        payload: {
-          email:
-            i % 2 ? " Synthetic@Example.invalid " : "synthetic@example.invalid",
-          password: "incorrect"
-        }
+        url: "/v1/auth/google",
+        payload: { nonce: syntheticNonce, idToken: "synthetic-invalid" }
       });
-      expect(response.statusCode).toBe(i < 10 ? 401 : 429);
+      expect(response.statusCode).toBe(i < 3 ? 401 : 429);
     }
-    expect(login).toHaveBeenCalledTimes(10);
+    expect(googleLogin).toHaveBeenCalledTimes(3);
+    const other = await app.inject({
+      method: "POST",
+      url: "/v1/auth/google",
+      remoteAddress: "127.0.0.2",
+      payload: { nonce: syntheticNonce, idToken: "synthetic-invalid" }
+    });
+    expect(other.statusCode).toBe(401);
     const limited = await setup({} as AuthService, {
       logger: false,
       rateLimitMax: 1
@@ -143,10 +163,16 @@ describe("Fastify foundation", () => {
     const app = await setup();
     await app.ready();
     const paths = app.swagger().paths!;
-    expect(Object.keys(paths)).toHaveLength(7);
-    for (const retired of ["refresh", "google/link", "reauthenticate"])
+    expect(Object.keys(paths)).toHaveLength(5);
+    for (const retired of [
+      "register",
+      "login",
+      "refresh",
+      "google/link",
+      "reauthenticate"
+    ])
       expect(paths).not.toHaveProperty(`/v1/auth/${retired}`);
-    expect(paths["/v1/auth/register"]?.post).toHaveProperty("requestBody");
+    expect(paths["/v1/auth/google"]?.post).toHaveProperty("requestBody");
     expect(paths["/v1/me"]?.get?.security).toEqual([{ bearerAuth: [] }]);
   });
   it("logs no raw request, token, provider or database error values", async () => {
@@ -159,7 +185,7 @@ describe("Fastify foundation", () => {
     });
     const app = await setup(
       {
-        login: async () => {
+        googleLogin: async () => {
           throw new Error("synthetic-database-secret");
         }
       } as unknown as AuthService,
@@ -167,15 +193,12 @@ describe("Fastify foundation", () => {
     );
     await app.inject({
       method: "POST",
-      url: "/v1/auth/login?token=synthetic-query-secret",
+      url: "/v1/auth/google?token=synthetic-query-secret",
       headers: {
         authorization: "Bearer synthetic-bearer-secret",
         cookie: "synthetic-cookie-secret"
       },
-      payload: {
-        email: "synthetic-private@example.invalid",
-        password: "synthetic-password-secret"
-      }
+      payload: { nonce: syntheticNonce, idToken: "synthetic-id-token-secret" }
     });
     expect(lines.join("")).not.toMatch(/synthetic-/);
     expect(lines.join("")).toContain("request completed");
@@ -201,7 +224,7 @@ describe("Fastify foundation", () => {
       );
       const app = await setup(
         {
-          login: async () => {
+          googleLogin: async () => {
             throw failure;
           }
         } as unknown as AuthService,
@@ -210,12 +233,9 @@ describe("Fastify foundation", () => {
       );
       const response = await app.inject({
         method: "POST",
-        url: "/v1/auth/login?token=private-query-value",
+        url: "/v1/auth/google?token=private-query-value",
         headers: { authorization: "Bearer private-header-value" },
-        payload: {
-          email: "private-payload@example.invalid",
-          password: "private-password-value"
-        }
+        payload: { nonce: syntheticNonce, idToken: "private-payload-token" }
       });
       expect(response.statusCode).toBe(500);
       expect(response.body).not.toMatch(/Synthetic|P2022|stack/);
@@ -241,7 +261,7 @@ describe("Fastify foundation", () => {
       const record = records.find((row) => row.msg === "request failed")!;
       expect(record).toMatchObject({
         requestId: response.headers["x-request-id"],
-        route: "/v1/auth/login",
+        route: "/v1/auth/google",
         statusCode: 500
       });
       if (environment === "development") {
@@ -256,7 +276,7 @@ describe("Fastify foundation", () => {
         expect(output).not.toMatch(/Synthetic|P2022/);
       }
       expect(output).not.toMatch(
-        /private-query-value|private-header-value|private-payload|private-password-value|private-error-metadata/
+        /private-query-value|private-header-value|private-payload|private-error-metadata/
       );
       // Startup errors use this same serializer without a request context.
       lines.length = 0;
@@ -283,8 +303,8 @@ describe("Fastify foundation", () => {
       (
         await app.inject({
           method: "POST",
-          url: "/v1/auth/login",
-          payload: { email: "invalid", password: "private-password-value" }
+          url: "/v1/auth/google",
+          payload: { nonce: "invalid", idToken: "private-token-value" }
         })
       ).statusCode
     ).toBe(422);
@@ -311,7 +331,7 @@ describe("Fastify foundation", () => {
     expect(invalid.level).toBe(40);
     expect(
       invalid.validation?.some(
-        (issue) => issue.field.includes("email") && !!issue.message
+        (issue) => issue.field.includes("nonce") && !!issue.message
       )
     ).toBe(true);
     expect(
@@ -325,7 +345,7 @@ describe("Fastify foundation", () => {
       )
     ).toBe(true);
     expect(lines.join("")).not.toMatch(
-      /private-password-value|private-query-value/
+      /private-token-value|private-query-value/
     );
   });
   it("validates configuration without echoing secrets", () => {
@@ -339,10 +359,35 @@ describe("Fastify foundation", () => {
     };
     expect(() => readConfig(env)).toThrow("CORS");
     expect(() => readConfig({ ...env, CORS_ORIGINS: "*" })).toThrow("CORS");
+    const cors = { ...env, CORS_ORIGINS: "https://app.example.invalid" };
     expect(
-      readConfig({ ...env, CORS_ORIGINS: "https://app.example.invalid" })
-        .challengeSeconds
+      readConfig({
+        ...cors,
+        GOOGLE_CLIENT_IDS: "synthetic-web-client",
+        GOOGLE_PRESENTER_IDS: "synthetic-native-client"
+      }).challengeSeconds
     ).toBe(300);
+  });
+  it("requires both Google client ID lists in production only", () => {
+    const env = {
+      DATABASE_URL: "postgresql://unused:unused@localhost/unused",
+      ACCESS_TOKEN_SECRET: "A".repeat(43),
+      CORS_ORIGINS: "https://app.example.invalid"
+    };
+    const production = { ...env, NODE_ENV: "production" };
+    for (const google of [
+      {},
+      { GOOGLE_CLIENT_IDS: "synthetic-web-client" },
+      { GOOGLE_PRESENTER_IDS: "synthetic-native-client" },
+      { GOOGLE_CLIENT_IDS: " , ", GOOGLE_PRESENTER_IDS: " , " }
+    ])
+      expect(() => readConfig({ ...production, ...google })).toThrow(
+        "GOOGLE_CLIENT_IDS and GOOGLE_PRESENTER_IDS"
+      );
+    for (const environment of ["development", "test"])
+      expect(
+        readConfig({ ...env, NODE_ENV: environment }).googleAudiences
+      ).toEqual([]);
   });
   it("defaults session inactivity expiry to 30 days and bounds it to 1-365", () => {
     const env = {

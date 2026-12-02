@@ -30,7 +30,8 @@ enum AccountType {
 model User {
   id                 String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email              String              @unique @db.VarChar(254)
-  // Null for Google-only accounts; never invent a password for social login.
+  // Legacy and unused: password sign-in was removed in #161 (Google-only).
+  // Kept to avoid a migration; null for every Google account.
   passwordHash       String?             @db.Text
   // Google's verified, case-sensitive `sub`; never an email or client value.
   googleSubject      String?             @unique @db.VarChar(255)

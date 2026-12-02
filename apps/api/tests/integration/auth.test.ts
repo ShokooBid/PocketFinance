@@ -14,7 +14,6 @@ const config = testConfig();
 let now = new Date();
 let app: Awaited<ReturnType<typeof buildApp>>;
 let keys: Awaited<ReturnType<typeof generateKeyPair>>;
-const password = "synthetic long passphrase 17";
 type Tokens = { accessToken: string; tokenType: "Bearer" };
 const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
 const uniqueEmail = () => `${randomUUID()}@example.invalid`;
@@ -50,11 +49,6 @@ async function post(url: string, payload?: object, access?: string) {
     headers: access ? bearer(access) : {}
   });
 }
-async function register(email = uniqueEmail()) {
-  const response = await post("register", { email, password });
-  expect(response.statusCode, response.body).toBe(201);
-  return { token: response.json<Tokens>().accessToken, email };
-}
 async function challenge() {
   const response = await post("google/challenges");
   expect(response.statusCode, response.body).toBe(201);
@@ -82,6 +76,15 @@ async function googleProof(
     .sign(keys.privateKey);
   return { nonce, idToken };
 }
+// Signs in with Google; a new subject creates a user, a known one signs in again.
+async function signIn(subject = `synthetic-${randomUUID()}`) {
+  const response = await post(
+    "google",
+    await googleProof(await challenge(), subject)
+  );
+  expect(response.statusCode, response.body).toBe(200);
+  return { token: response.json<Tokens>().accessToken, subject };
+}
 const me = (token: string) =>
   app.inject({ url: "/v1/me", headers: bearer(token) });
 const userId = async (token: string) => (await me(token)).json().id as string;
@@ -105,79 +108,30 @@ async function travel(work: (go: (ms: number) => void) => Promise<void>) {
   }
 }
 
-describe("password sign-in and opaque sessions", () => {
-  it("normalizes email, hashes the password and stores only the session token hash", async () => {
-    const email = uniqueEmail();
-    const { token } = await register(` ${email.toUpperCase()} `);
+describe("opaque sessions", () => {
+  it("stores only the session token hash", async () => {
+    const { token } = await signIn();
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
-    const user = await db.user.findUniqueOrThrow({ where: { email } });
-    expect(user.passwordHash).toMatch(/^\$argon2id\$/);
-    expect(user.passwordHash).not.toContain(password);
-    expect(user.emailVerifiedAt).toBeNull();
     const session = await db.session.findUniqueOrThrow({
       where: { tokenHash: tokenHash(token) }
     });
-    expect(session).toMatchObject({ userId: user.id });
+    expect(session.userId).toBe(await userId(token));
     expect(JSON.stringify(session)).not.toContain(token);
-    expect((await me(token)).json()).toEqual({
-      id: user.id,
-      email,
-      emailVerified: false,
-      methods: { password: true, google: false }
-    });
-    expect(
-      (await post("login", { email: ` ${email.toUpperCase()} `, password }))
-        .statusCode
-    ).toBe(200);
-    expect((await post("register", { email, password })).statusCode).toBe(401);
   });
-  it("finds legacy mixed-case/space-padded emails on login and blocks duplicates", async () => {
-    const { token, email } = await register();
-    await db.user.update({
-      where: { id: await userId(token) },
-      data: { email: ` ${email.toUpperCase()} ` }
-    });
-    expect((await post("login", { email, password })).statusCode).toBe(200);
-    expect((await post("register", { email, password })).statusCode).toBe(401);
-  });
-  it("returns the same credential error for absent, wrong, null, malformed and disabled credentials", async () => {
-    const { email } = await register();
-    const nullEmail = uniqueEmail();
-    const malformed = uniqueEmail();
-    const disabled = uniqueEmail();
-    await db.user.createMany({
-      data: [
-        { email: nullEmail },
-        { email: malformed, passwordHash: "$argon2id$malformed" },
-        {
-          email: disabled,
-          passwordHash: "!disabled:synthetic",
-          disabledAt: now
-        }
-      ]
-    });
-    let expected: unknown;
-    for (const candidate of [
-      email,
-      uniqueEmail(),
-      nullEmail,
-      malformed,
-      disabled
-    ]) {
-      const response = await post("login", {
-        email: candidate,
-        password: "incorrect synthetic password"
+  it("no longer serves password registration or login", async () => {
+    const email = uniqueEmail();
+    for (const path of ["register", "login"]) {
+      const response = await post(path, {
+        email,
+        password: "synthetic long passphrase 17"
       });
-      expect(response.statusCode).toBe(401);
-      const { requestId: _requestId, ...error } = response.json().error;
-      expect(_requestId).toBeTruthy();
-      expected ??= error;
-      expect(error).toEqual(expected);
-      expect(response.body).not.toContain(candidate);
+      expect(response.statusCode).toBe(404);
+      expect(response.json().error.code).toBe("NOT_FOUND");
     }
+    expect(await db.user.findUnique({ where: { email } })).toBeNull();
   });
   it("rejects missing, malformed, unknown and non-bearer tokens", async () => {
-    const { token } = await register();
+    const { token } = await signIn();
     expect((await app.inject("/v1/me")).statusCode).toBe(401);
     for (const header of [
       "Bearer invalid.token.signature",
@@ -198,7 +152,7 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("keeps a session used within 30 days and touches its last use", async () => {
     await travel(async (go) => {
-      const { token } = await register();
+      const { token } = await signIn();
       go(29 * day);
       expect((await me(token)).statusCode).toBe(200);
       expect(await lastUsedAt(token)).toBe(now.getTime());
@@ -206,7 +160,7 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("rejects and deletes a session after 30 days without use", async () => {
     await travel(async (go) => {
-      const { token } = await register();
+      const { token } = await signIn();
       go(30 * day + 1000);
       expect((await me(token)).statusCode).toBe(401);
       expect(
@@ -216,7 +170,7 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("measures inactivity from last use, so regular use outlives 30 days", async () => {
     await travel(async (go) => {
-      const { token } = await register();
+      const { token } = await signIn();
       go(20 * day);
       expect((await me(token)).statusCode).toBe(200);
       go(45 * day);
@@ -225,7 +179,7 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("writes last use at most once an hour", async () => {
     await travel(async (go) => {
-      const { token } = await register();
+      const { token } = await signIn();
       const issuedAt = now.getTime();
       go(30 * 60_000);
       expect((await me(token)).statusCode).toBe(200);
@@ -237,7 +191,7 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("answers parallel requests with an expired session with 401, never 500", async () => {
     await travel(async (go) => {
-      const { token } = await register();
+      const { token } = await signIn();
       go(31 * day);
       const responses = await Promise.all([me(token), me(token), me(token)]);
       expect(responses.map((response) => response.statusCode)).toEqual([
@@ -247,35 +201,30 @@ describe("password sign-in and opaque sessions", () => {
   });
   it("removes only the signing-in user's expired sessions at sign-in", async () => {
     await travel(async (go) => {
-      const first = await register();
-      const other = await register();
+      const first = await signIn();
+      const other = await signIn();
       go(31 * day);
-      const login = await post("login", { email: first.email, password });
-      expect(login.statusCode, login.body).toBe(200);
+      const again = await signIn(first.subject);
       expect(
         await db.session.count({ where: { tokenHash: tokenHash(first.token) } })
       ).toBe(0);
       expect(
         await db.session.count({ where: { tokenHash: tokenHash(other.token) } })
       ).toBe(1);
-      expect((await me(login.json<Tokens>().accessToken)).statusCode).toBe(200);
+      expect((await me(again.token)).statusCode).toBe(200);
     });
   });
   it("logs out the current or all devices by deleting sessions, without affecting another user", async () => {
-    const first = await register();
-    const second = (
-      await post("login", { email: first.email, password })
-    ).json<Tokens>().accessToken;
-    const other = await register();
+    const first = await signIn();
+    const second = (await signIn(first.subject)).token;
+    const other = await signIn();
     expect((await post("logout", {}, first.token)).statusCode).toBe(200);
     expect((await me(first.token)).statusCode).toBe(401);
     expect(
       await db.session.count({ where: { tokenHash: tokenHash(first.token) } })
     ).toBe(0);
     expect((await me(second)).statusCode).toBe(200);
-    const third = (
-      await post("login", { email: first.email, password })
-    ).json<Tokens>().accessToken;
+    const third = (await signIn(first.subject)).token;
     const owner = await userId(second);
     expect(
       (await post("logout", { allSessions: true }, second)).statusCode
@@ -287,16 +236,15 @@ describe("password sign-in and opaque sessions", () => {
     expect((await post("logout", {}, second)).statusCode).toBe(401);
   });
   it("rejects every session of a disabled user immediately", async () => {
-    const { token, email } = await register();
+    const { token } = await signIn();
     await db.user.update({
       where: { id: await userId(token) },
       data: { disabledAt: now }
     });
     expect((await me(token)).statusCode).toBe(401);
-    expect((await post("login", { email, password })).statusCode).toBe(401);
   });
   it("authenticates a stored token against a fresh service instance (API restart)", async () => {
-    const { token } = await register();
+    const { token } = await signIn();
     const restarted = await createAuthService(
       db,
       config,
@@ -308,19 +256,9 @@ describe("password sign-in and opaque sessions", () => {
     );
   });
   it("no longer serves refresh, linking or reauthentication", async () => {
-    const { token } = await register();
+    const { token } = await signIn();
     for (const path of ["refresh", "google/link", "reauthenticate"])
       expect((await post(path, {}, token)).statusCode).toBe(404);
-  });
-  it("serializes concurrent sign-up for the same normalized email", async () => {
-    const email = uniqueEmail();
-    const results = await Promise.all([
-      post("register", { email, password }),
-      post("register", { email: email.toUpperCase(), password })
-    ]);
-    expect(results.map((response) => response.statusCode).sort()).toEqual([
-      201, 401
-    ]);
   });
 });
 
@@ -342,7 +280,6 @@ describe("Google sign-in", () => {
       emailVerified: true,
       methods: { password: false, google: true }
     });
-    expect((await post("login", { email, password })).statusCode).toBe(401);
     const changed = await post(
       "google",
       await googleProof(await challenge(), subject, uniqueEmail())
@@ -393,21 +330,32 @@ describe("Google sign-in", () => {
     ).toBe(401);
     expect(await db.user.findUnique({ where: { email } })).toBeNull();
   });
-  it("never merges a Google identity into an existing password account by email", async () => {
-    const { token, email } = await register();
-    const subject = `synthetic-${randomUUID()}`;
-    expect(
-      (
-        await post(
-          "google",
-          await googleProof(await challenge(), subject, email.toUpperCase())
-        )
-      ).statusCode
-    ).toBe(401);
-    expect(await db.user.count({ where: { googleSubject: subject } })).toBe(0);
-    expect((await me(token)).json().methods).toEqual({
-      password: true,
-      google: false
+  it("never merges a Google identity into an existing account by email", async () => {
+    // Legacy rows from before Google-only sign-in, including a mixed-case,
+    // space-padded email, still block a new subject with the same email.
+    const legacy = uniqueEmail();
+    const padded = uniqueEmail();
+    const { id } = await db.user.create({
+      data: { email: legacy, passwordHash: "$argon2id$legacy-synthetic" }
+    });
+    await db.user.create({ data: { email: ` ${padded.toUpperCase()} ` } });
+    for (const email of [legacy.toUpperCase(), padded]) {
+      const subject = `synthetic-${randomUUID()}`;
+      expect(
+        (
+          await post(
+            "google",
+            await googleProof(await challenge(), subject, email)
+          )
+        ).statusCode
+      ).toBe(401);
+      expect(await db.user.count({ where: { googleSubject: subject } })).toBe(
+        0
+      );
+    }
+    expect(await db.user.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      googleSubject: null,
+      email: legacy
     });
   });
   it("creates exactly one user for concurrent first sign-ins with the same subject", async () => {

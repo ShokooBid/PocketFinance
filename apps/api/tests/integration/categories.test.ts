@@ -10,6 +10,7 @@ import { categoryQuery } from "../../src/categories/contracts.js";
 import { transactionQuery } from "../../src/transactions/contracts.js";
 import { testConfig, testAccount } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
+import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
 const database = disposableDatabase();
 const db = database.db;
@@ -43,25 +44,17 @@ function posting(categoryId: string, amountMinor = 100) {
 }
 beforeAll(async () => {
   await database.start();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider calls.");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     rateLimitMax: 10000,
     categories: categories
   });
   async function owner() {
-    const email = `${randomUUID()}@example.invalid`;
-    const response = await app.inject({
-      method: "POST",
-      url: "/v1/auth/register",
-      payload: { email, password: "synthetic hierarchy passphrase" }
-    });
-    expect(response.statusCode, response.body).toBe(201);
+    const { email, token } = await googleSignIn(app);
     return {
       id: (await db.user.findUniqueOrThrow({ where: { email } })).id,
-      token: response.json().accessToken as string
+      token
     };
   }
   alice = await owner();
