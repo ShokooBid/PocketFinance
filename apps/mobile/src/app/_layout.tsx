@@ -53,7 +53,6 @@ export function SessionNavigation() {
       {/* sign-in stays first: signed-out deep links redirect to it. */}
       <Stack.Protected guard={session.status === "signed-out"}>
         <Stack.Screen name="sign-in" />
-        <Stack.Screen name="sign-up" />
       </Stack.Protected>
       <Stack.Protected
         guard={session.status === "authenticated" || session.status === "demo"}

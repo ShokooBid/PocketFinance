@@ -7,6 +7,10 @@ import { createAccountService } from "../../../api/src/accounts/service.js";
 import { createTransactionService } from "../../../api/src/transactions/service.js";
 import { testConfig, testAccount } from "../../../api/tests/fixtures.js";
 import { disposableDatabase } from "../../../api/tests/support/disposable.js";
+import {
+  fakeGoogle,
+  googleSignIn
+} from "../../../api/tests/support/google-session.js";
 import { createApiPreferencesSource } from "../../src/preference-data";
 import { createApiTransactionSource } from "../../src/transaction-api";
 import {
@@ -22,9 +26,7 @@ let app: Awaited<ReturnType<typeof buildApp>>;
 beforeAll(async () => {
   await database.start();
   const config = testConfig();
-  const auth = await createAuthService(db, config, async () => {
-    throw new Error("No provider");
-  });
+  const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
     preferences: createPreferencesService(db),
@@ -50,13 +52,7 @@ const fetcher: FetchRequest = async (input, options) => {
   return new Response(result.body, { status: result.statusCode });
 };
 async function owner(withAccount = true) {
-  const email = `${randomUUID()}@example.invalid`;
-  const registered = await app.inject({
-    method: "POST",
-    url: "/v1/auth/register",
-    payload: { email, password: "synthetic mobile currency password" }
-  });
-  expect(registered.statusCode).toBe(201);
+  const { email, token } = await googleSignIn(app);
   const user = await db.user.findUniqueOrThrow({ where: { email } });
   const category = await db.category.create({
     data: { userId: user.id, name: "Mobile currency food" }
@@ -64,7 +60,7 @@ async function owner(withAccount = true) {
   const transport = createTransport("https://api.example.invalid", fetcher);
   const client: Transport = {
     send: (method, path, schema, body) =>
-      transport.send(method, path, schema, body, registered.json().accessToken)
+      transport.send(method, path, schema, body, token)
   };
   return {
     client,

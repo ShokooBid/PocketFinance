@@ -15,11 +15,6 @@
       "output": "single"
     },
     "extra": {
-      "router": {
-        "asyncRoutes": {
-          "web": true
-        }
-      },
       "eas": {
         "projectId": "e8cd0740-b386-4c18-afd6-ba406bb32e45"
       }

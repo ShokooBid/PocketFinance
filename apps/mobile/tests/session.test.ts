@@ -7,6 +7,7 @@ import {
   bob,
   credentials,
   deferred,
+  googleChallenge,
   harness,
   response,
   stored
@@ -179,9 +180,10 @@ describe("verified mobile sessions", () => {
     });
     await h.controller.logout();
     h.fetcher
+      .mockResolvedValueOnce(googleChallenge())
       .mockResolvedValueOnce(response(credentials("bob")))
       .mockResolvedValueOnce(response(bob));
-    await h.controller.signIn("login", bob.email, "synthetic password");
+    await h.controller.signIn();
     pending.resolve(response(alice));
     await rejected;
     expect(h.controller.getSnapshot()).toMatchObject({
@@ -213,10 +215,12 @@ describe("verified mobile sessions", () => {
     const h = harness(null);
     await h.controller.restore();
     h.store.write.mockRejectedValueOnce(new Error("device locked"));
-    h.fetcher.mockResolvedValueOnce(response(credentials()));
-    await expect(
-      h.controller.signIn("login", alice.email, "synthetic password")
-    ).rejects.toMatchObject({ kind: "storage" });
+    h.fetcher
+      .mockResolvedValueOnce(googleChallenge())
+      .mockResolvedValueOnce(response(credentials()));
+    await expect(h.controller.signIn()).rejects.toMatchObject({
+      kind: "storage"
+    });
     expect(h.controller.getSnapshot()).toEqual({
       status: "unavailable",
       reason: "storage"
