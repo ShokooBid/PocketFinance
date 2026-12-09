@@ -18,14 +18,17 @@ import { googleConfigured } from "./auth/google";
 import {
   availabilityNotice,
   signInAvailability,
-  signInFailureMessage
+  signInFailureMessage,
+  signInFeatures
 } from "./sign-in-data";
 import { useSession } from "./session";
 import { StateNotice } from "./ui";
 import {
+  FeatureIcon,
   GoogleMark,
   SignInBanner,
-  WalletIllustration,
+  SignInFooterArt,
+  SignInHeroIllustration,
   WalletMark
 } from "./sign-in-artwork";
 import { theme } from "./theme";
@@ -36,8 +39,10 @@ export function SignInForm() {
   const { session, controller, enterDemo } = useSession();
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const { height } = useWindowDimensions();
+  const { height, width } = useWindowDimensions();
   const compact = height < 740;
+  // The card is at most 480 wide with 24px side padding.
+  const heroWidth = Math.min(Math.min(width, 480) - 48, compact ? 250 : 320);
   const insets = useSafeAreaInsets();
   const locked = useRef(false);
   const availability = signInAvailability({
@@ -80,9 +85,12 @@ export function SignInForm() {
               <Text style={styles.brandName}>PocketFinance</Text>
             </View>
           </View>
+          <View style={styles.footerArt} pointerEvents="none">
+            <SignInFooterArt />
+          </View>
           <View style={[styles.content, compact && styles.compactContent]}>
             <View style={styles.hero}>
-              <WalletIllustration size={compact ? 82 : 96} />
+              <SignInHeroIllustration width={heroWidth} />
               <Text
                 accessibilityRole="header"
                 accessibilityLabel="Sign in screen"
@@ -91,8 +99,24 @@ export function SignInForm() {
                 Sign In
               </Text>
               <Text style={styles.subtitle}>
-                Track income, spending, and your monthly summary.
+                Take control of your finances with PocketFinance
               </Text>
+            </View>
+            <View
+              accessibilityRole="list"
+              accessibilityLabel="What you can do"
+              style={[styles.features, compact && styles.compactFeatures]}
+            >
+              {signInFeatures.map((feature) => (
+                <View key={feature.icon} style={styles.feature}>
+                  <View style={styles.featureIcon}>
+                    <FeatureIcon icon={feature.icon} />
+                  </View>
+                  <Text numberOfLines={1} style={styles.featureText}>
+                    {feature.label}
+                  </Text>
+                </View>
+              ))}
             </View>
             {session.status === "signed-out" && session.notice && (
               <Text accessibilityLiveRegion="polite" style={styles.feedback}>
@@ -127,6 +151,19 @@ export function SignInForm() {
                   {busy ? "Signing in…" : "Continue with Google"}
                 </Text>
               </Pressable>
+            )}
+            {availability === "google" && (
+              <View style={styles.divider} accessible={false}>
+                <View style={styles.dividerLine} />
+                <Text
+                  style={styles.dividerText}
+                  importantForAccessibility="no"
+                  accessibilityElementsHidden
+                >
+                  or
+                </Text>
+                <View style={styles.dividerLine} />
+              </View>
             )}
             {notice && (
               <StateNotice
@@ -186,8 +223,48 @@ const styles = StyleSheet.create({
     alignItems: "center"
   },
   brandName: { color: "#FFF", fontSize: 25, fontWeight: "700" },
-  content: { paddingHorizontal: 24, paddingTop: 4, paddingBottom: 24, gap: 12 },
-  compactContent: { paddingTop: 0, gap: 10 },
+  // flexGrow + center spreads spare height above and below the content
+  // instead of leaving it all at the bottom of tall screens.
+  content: {
+    flexGrow: 1,
+    justifyContent: "center",
+    paddingHorizontal: 24,
+    paddingTop: 4,
+    paddingBottom: 32,
+    gap: 12
+  },
+  compactContent: { paddingTop: 0, paddingBottom: 24, gap: 10 },
+  footerArt: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 130
+  },
+  features: {
+    gap: 10,
+    marginBottom: 4,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderRadius: theme.radius,
+    borderWidth: 1,
+    borderColor: theme.color.softBorder,
+    backgroundColor: theme.color.surface
+  },
+  compactFeatures: { gap: 6, paddingVertical: 10 },
+  feature: { flexDirection: "row", alignItems: "center", gap: 14 },
+  featureIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: theme.color.primarySoft
+  },
+  featureText: { flex: 1, color: theme.color.text, fontSize: 15 },
+  divider: { flexDirection: "row", alignItems: "center", gap: 12 },
+  dividerLine: { flex: 1, height: 1, backgroundColor: theme.color.softBorder },
+  dividerText: { color: theme.color.muted, fontSize: 14 },
   hero: { alignItems: "center", marginTop: -4, marginBottom: 10, gap: 6 },
   title: {
     color: "#542185",
@@ -224,7 +301,7 @@ const styles = StyleSheet.create({
     textAlign: "center"
   },
   demo: { minHeight: 48, alignItems: "center", justifyContent: "center" },
-  demoText: { fontSize: 14, color: theme.color.primary, fontWeight: "600" },
+  demoText: { fontSize: 16, color: theme.color.primary, fontWeight: "700" },
   previewNotice: {
     fontSize: 13,
     lineHeight: 19,

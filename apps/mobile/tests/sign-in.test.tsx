@@ -77,6 +77,20 @@ async function press(name: string) {
 }
 
 describe("sign-in screen", () => {
+  it("highlights shipped features on one line each", async () => {
+    await open();
+    expect(
+      screen.getByText("Take control of your finances with PocketFinance")
+    ).toBeVisible();
+    expect(screen.getByLabelText("What you can do")).toBeVisible();
+    for (const label of [
+      "Log income and expenses in seconds",
+      "Move money between accounts",
+      "See your spending by category"
+    ])
+      expect(screen.getByText(label)).toHaveProp("numberOfLines", 1);
+  });
+
   it("offers only Google sign-in and the demo, with no password fields or sign-up link", async () => {
     const { signIn, enterDemo } = await open();
     expect(screen.getByText("PocketFinance")).toBeVisible();
