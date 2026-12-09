@@ -2,11 +2,14 @@ import { useId } from "react";
 import Svg, {
   Circle,
   Defs,
+  G,
   LinearGradient,
   Path,
   Rect,
   Stop
 } from "react-native-svg";
+import type { SignInFeatureIcon } from "./sign-in-data";
+import { theme } from "./theme";
 
 const decorative = {
   accessible: false,
@@ -59,37 +62,199 @@ export function WalletMark() {
   );
 }
 
-export function WalletIllustration({ size }: { size: number }) {
+// Four-point sparkle centred on (x, y) with arm length s.
+function sparkle(x: number, y: number, s: number) {
+  return `M${x} ${y - s}Q${x} ${y} ${x + s} ${y}Q${x} ${y} ${x} ${y + s}Q${x} ${y} ${x - s} ${y}Q${x} ${y} ${x} ${y - s}Z`;
+}
+
+const heroLilac = "#F0E3FA";
+const heroLine = "#E4D8FA";
+const heroStroke = "#8A63F0";
+
+// Phone with a rising chart, flanked by a card, a pie chart and a receipt.
+// The aspect ratio is 320:200; pass the width and the height follows.
+export const heroAspectRatio = 200 / 320;
+
+export function SignInHeroIllustration({ width }: { width: number }) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const card = `${id}card`;
+  const bar = `${id}bar`;
   return (
-    <Svg width={size} height={size} viewBox="0 0 150 150" {...decorative}>
+    <Svg
+      width={width}
+      height={width * heroAspectRatio}
+      viewBox="0 0 320 200"
+      {...decorative}
+    >
       <Defs>
-        <LinearGradient id={id} x1="0%" y1="0%" x2="100%" y2="100%">
-          <Stop offset="0%" stopColor="#B143DA" />
-          <Stop offset="100%" stopColor="#7939CC" />
+        <LinearGradient id={card} x1="0%" y1="0%" x2="100%" y2="100%">
+          <Stop offset="0%" stopColor={theme.color.gradientEnd} />
+          <Stop offset="100%" stopColor={theme.color.primary} />
+        </LinearGradient>
+        <LinearGradient id={bar} x1="0%" y1="0%" x2="0%" y2="100%">
+          <Stop offset="0%" stopColor="#B79BFF" />
+          <Stop offset="100%" stopColor={theme.color.primary} />
         </LinearGradient>
       </Defs>
-      <Circle cx={80} cy={72} r={65} fill="#F0E3FA" />
-      <Circle cx={14} cy={96} r={12} fill="#F0E3FA" />
       <Path
-        d="M43 60V51c0-5 3-9 8-11l43-17c5-2 9 0 11 5l7 22"
-        fill="#FFF8DE"
-        stroke="#9143CD"
-        strokeWidth={5}
-        strokeLinejoin="round"
+        d="M30 150C10 120 30 70 80 62C110 20 190 10 230 50C280 45 315 85 300 130C292 168 250 182 200 178H90C60 180 40 170 30 150Z"
+        fill={heroLilac}
       />
-      <Path
-        d="m45 52 65-8c4 0 7 3 7 7v10H45Z"
+      <Circle cx={58} cy={170} r={16} fill="#F8F2FE" />
+      <Circle cx={80} cy={162} r={21} fill="#F8F2FE" />
+      <Circle cx={104} cy={172} r={13} fill="#F8F2FE" />
+      {[
+        [104, 34, 6],
+        [228, 28, 5],
+        [300, 52, 4],
+        [24, 112, 5],
+        [292, 150, 4]
+      ].map(([x = 0, y = 0, s = 0]) => (
+        <Path key={`${x}-${y}`} d={sparkle(x, y, s)} fill="#C9B3F5" />
+      ))}
+      <G transform="rotate(-14 62 95)">
+        <Rect
+          x={26}
+          y={72}
+          width={72}
+          height={46}
+          rx={8}
+          fill={`url(#${card})`}
+        />
+        <Rect
+          x={26}
+          y={82}
+          width={72}
+          height={8}
+          fill="#5A2FB8"
+          opacity={0.55}
+        />
+        <Rect
+          x={34}
+          y={101}
+          width={16}
+          height={6}
+          rx={3}
+          fill="#FFF"
+          opacity={0.75}
+        />
+        <Rect
+          x={72}
+          y={101}
+          width={18}
+          height={6}
+          rx={3}
+          fill="#FFF"
+          opacity={0.75}
+        />
+      </G>
+      <Rect
+        x={118}
+        y={22}
+        width={84}
+        height={150}
+        rx={16}
         fill="#FFF"
-        stroke="#9143CD"
+        stroke={heroStroke}
+        strokeWidth={6}
+      />
+      <Rect x={146} y={30} width={28} height={5} rx={2.5} fill={heroStroke} />
+      <Rect x={132} y={46} width={36} height={6} rx={3} fill={heroLine} />
+      <Rect x={132} y={58} width={24} height={5} rx={2.5} fill="#EFE7FC" />
+      <Rect
+        x={134}
+        y={128}
+        width={12}
+        height={28}
+        rx={3}
+        fill={`url(#${bar})`}
+      />
+      <Rect
+        x={152}
+        y={114}
+        width={12}
+        height={42}
+        rx={3}
+        fill={`url(#${bar})`}
+      />
+      <Rect
+        x={170}
+        y={98}
+        width={12}
+        height={58}
+        rx={3}
+        fill={`url(#${bar})`}
+      />
+      <Rect x={130} y={160} width={60} height={3} rx={1.5} fill={heroLine} />
+      <Path
+        d="M130 112L150 92L162 100L205 60"
+        fill="none"
+        stroke={theme.color.primary}
         strokeWidth={5}
+        strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <Rect x={39} y={53} width={89} height={69} rx={12} fill={`url(#${id})`} />
-      <Rect x={64} y={98} width={7} height={13} rx={2} fill="#FFF" />
-      <Rect x={77} y={91} width={7} height={20} rx={2} fill="#FFF" />
-      <Rect x={90} y={83} width={7} height={28} rx={2} fill="#FFF" />
-      <Circle cx={115} cy={86} r={6} fill="#FFF" />
+      <Path d="M214 52L208 67L199 56Z" fill={theme.color.primary} />
+      <Circle cx={262} cy={84} r={28} fill={heroStroke} />
+      <Path d="M262 84V56A28 28 0 0 1 290 84Z" fill={theme.color.accent} />
+      <Path d="M262 84H290A28 28 0 0 1 276 108.2Z" fill="#C9B3F5" />
+      <G transform="rotate(10 250 150)">
+        <Path
+          d="M228 124h44v52l-7-4-7 4-7-4-7 4-7-4-9 4Z"
+          fill="#FFF"
+          stroke={heroLine}
+          strokeWidth={2}
+          strokeLinejoin="round"
+        />
+        <Rect x={236} y={134} width={28} height={4} rx={2} fill="#D9C9F7" />
+        <Rect x={236} y={144} width={20} height={4} rx={2} fill="#D9C9F7" />
+        <Rect x={236} y={154} width={26} height={4} rx={2} fill="#D9C9F7" />
+      </G>
+    </Svg>
+  );
+}
+
+// Soft waves along the bottom edge of the sign-in card.
+export function SignInFooterArt() {
+  return (
+    <Svg
+      width="100%"
+      height="100%"
+      viewBox="0 0 400 120"
+      preserveAspectRatio="none"
+      {...decorative}
+    >
+      <Path
+        d="M0 34C60 12 120 62 200 72C260 80 330 64 400 84V120H0Z"
+        fill={heroLilac}
+        opacity={0.75}
+      />
+      <Path
+        d="M290 120C312 82 356 60 400 50V120Z"
+        fill={theme.color.accent}
+        opacity={0.16}
+      />
+    </Svg>
+  );
+}
+
+const featurePaths: Record<SignInFeatureIcon, string> = {
+  entry: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 8v8M8 12h8",
+  transfer: "M4 8h15l-4-4M20 16H5l4 4",
+  report: "M11 4a8 8 0 1 0 9 9h-9ZM14 3.5A7 7 0 0 1 20.5 10H14Z"
+};
+
+export function FeatureIcon({ icon }: { icon: SignInFeatureIcon }) {
+  return (
+    <Svg width={18} height={18} viewBox="0 0 24 24" {...decorative}>
+      <Path
+        d={featurePaths[icon]}
+        fill="none"
+        stroke={theme.color.primary}
+        strokeWidth={2}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </Svg>
   );
 }

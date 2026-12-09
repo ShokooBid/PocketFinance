@@ -23,6 +23,20 @@ export const availabilityNotice: Record<
     "Google sign-in isn’t set up in this build. You can explore the demo above."
 };
 
+export type SignInFeatureIcon = "entry" | "transfer" | "report";
+
+// Highlights shown on the sign-in screen. Each one must describe a shipped
+// feature, not a planned one.
+export const signInFeatures: readonly {
+  icon: SignInFeatureIcon;
+  // Short enough for one line on a 320pt-wide phone.
+  label: string;
+}[] = [
+  { icon: "entry", label: "Log income and expenses in seconds" },
+  { icon: "transfer", label: "Move money between accounts" },
+  { icon: "report", label: "See your spending by category" }
+];
+
 // The API answers every refused Google sign-in (unverified email, an email
 // already used by another account, a disabled user) with the same 401, so
 // accounts cannot be probed. Say something true for all of them.
