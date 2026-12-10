@@ -6,7 +6,7 @@ import { createAuthService } from "../../src/auth/service.js";
 import { createDashboardService } from "../../src/dashboard/service.js";
 import { summarySchema } from "../../src/dashboard/contracts.js";
 import { createTransactionService } from "../../src/transactions/service.js";
-import { testConfig, testAccount } from "../fixtures.js";
+import { testConfig, testAccount, testRateLimits } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
 import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
@@ -51,7 +51,7 @@ beforeAll(async () => {
         }
       })
     },
-    rateLimitMax: 10000,
+    ...testRateLimits,
     dashboard: createDashboardService(db),
     transactions: createTransactionService(db)
   });

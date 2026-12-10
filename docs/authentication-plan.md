@@ -109,7 +109,8 @@ disappear (#153 and #154 were closed). Accepted consequences:
   release build.
 - Apple usually requires Sign in with Apple when an app offers only a
   third-party login (guideline 4.8). Needed before any iOS release.
-- `/v1/auth/google*` is limited only by the global per-IP rate limiter.
+- `/v1/auth/google*` has no per-account limiter. Each route has its own per-IP
+  limit of 10 a minute, stricter than the global 60 (#156).
 
 ## Sessions
 

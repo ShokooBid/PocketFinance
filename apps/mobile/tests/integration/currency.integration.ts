@@ -5,7 +5,11 @@ import { createAuthService } from "../../../api/src/auth/service.js";
 import { createPreferencesService } from "../../../api/src/preferences/service.js";
 import { createAccountService } from "../../../api/src/accounts/service.js";
 import { createTransactionService } from "../../../api/src/transactions/service.js";
-import { testConfig, testAccount } from "../../../api/tests/fixtures.js";
+import {
+  testConfig,
+  testAccount,
+  testRateLimits
+} from "../../../api/tests/fixtures.js";
 import { disposableDatabase } from "../../../api/tests/support/disposable.js";
 import {
   fakeGoogle,
@@ -29,6 +33,7 @@ beforeAll(async () => {
   const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
+    ...testRateLimits,
     preferences: createPreferencesService(db),
     transactions: createTransactionService(db)
   });

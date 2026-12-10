@@ -73,13 +73,16 @@ Supported currencies (`currencySchema`): CAD, USD, EUR, GBP, INR, JPY, KWD.
   only when `NODE_ENV=development`.
 - **Requests:** request IDs are server-generated UUIDs and returned in the
   `x-request-id` header. Every response sends `cache-control: no-store`. The body
-  limit is 32 KB, `trustProxy` is false, and request bodies and headers are never
-  logged.
-- **Rate limits:** the global limit is 60 requests per minute per IP. Auth routes
-  add a per-identity limiter of 10 attempts per 15 minutes. Both are
-  **process-local**.
+  limit is 32 KB, and request bodies and headers are never logged. `trustProxy`
+  comes from `TRUST_PROXY`: off by default, or trusted proxy addresses/CIDR
+  ranges (never `true` or a hop count).
+- **Rate limits:** keyed by `request.ip`. The global limit is 60 requests per
+  minute per IP. Each Google sign-in route (`/v1/auth/google/challenges`,
+  `/v1/auth/google`) has its own 10 per minute per IP, which replaces the global
+  limit there. Both are **process-local**.
 - **CORS:** exact-origin allowlist (`CORS_ORIGINS`), which must be HTTPS in
-  production. Native clients send no `Origin`.
+  production. It may be empty, which denies every browser origin. Native
+  clients send no `Origin`.
 
 ## Data model (`schema.prisma`)
 

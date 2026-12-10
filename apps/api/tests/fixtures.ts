@@ -13,6 +13,15 @@ export function testConfig() {
   });
 }
 
+// For buildApp() in integration suites. They sign in and call routes far more
+// often per minute than a real client, from one simulated IP, so they raise
+// both per-IP budgets well above anything a suite reaches. Rate limiting
+// itself is tested in tests/app.test.ts with small explicit limits.
+export const testRateLimits = {
+  rateLimitMax: 10_000,
+  signInRateLimitMax: 10_000
+} as const;
+
 // Valid persisted fixtures use the same currency/account invariants as the API.
 export async function testAccount(
   db: PrismaClient,
