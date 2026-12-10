@@ -1,4 +1,15 @@
+import { isIP } from "node:net";
 import { z } from "zod";
+
+// Fastify `trustProxy`: decides which X-Forwarded-For entries become
+// `request.ip`, the rate-limit key. Only proxies identified by address are
+// trusted, so the immediate peer is always checked:
+// - `true` would trust every entry, letting a client pick a new IP per request;
+// - hop counts cannot check the peer, and Fastify 5 treats them as "trust
+//   nothing", so they are refused rather than silently ignored.
+export type TrustProxy = false | string[];
+// proxy-addr's named ranges (private and local networks only).
+const namedProxyRanges = new Set(["loopback", "linklocal", "uniquelocal"]);
 
 const seconds = z.coerce.number().int().positive().max(31_536_000);
 const environmentSchema = z.object({
@@ -23,8 +34,37 @@ const environmentSchema = z.object({
   SESSION_IDLE_DAYS: z.coerce.number().int().min(1).max(365).default(30),
   GOOGLE_CLIENT_IDS: z.string().default(""),
   GOOGLE_PRESENTER_IDS: z.string().default(""),
-  CORS_ORIGINS: z.string().default("")
+  CORS_ORIGINS: z.string().default(""),
+  TRUST_PROXY: z.string().default("")
 });
+
+const split = (input: string) =>
+  input
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+
+// A named range, or an IPv4/IPv6 address with an optional CIDR prefix. A /0
+// prefix is refused: trusting every address is as unsafe as `true`.
+function isProxyRange(range: string) {
+  if (namedProxyRanges.has(range)) return true;
+  const [address = "", prefix, ...rest] = range.split("/");
+  const version = isIP(address);
+  if (version === 0 || rest.length > 0) return false;
+  if (prefix === undefined) return true;
+  if (!/^\d+$/.test(prefix)) return false;
+  const bits = Number(prefix);
+  return bits >= 1 && bits <= (version === 4 ? 32 : 128);
+}
+
+// Returns undefined for an invalid value so the caller can fail without
+// echoing it.
+function parseTrustProxy(input: string): TrustProxy | undefined {
+  const value = input.trim();
+  if (value === "" || value === "false") return false;
+  const ranges = split(value);
+  return ranges.length > 0 && ranges.every(isProxyRange) ? ranges : undefined;
+}
 
 export function readConfig(environment: Record<string, string | undefined>) {
   const result = environmentSchema.safeParse(environment);
@@ -34,11 +74,8 @@ export function readConfig(environment: Record<string, string | undefined>) {
       "Invalid API configuration. Check the environment template."
     );
   const value = result.data;
-  const split = (input: string) =>
-    input
-      .split(",")
-      .map((part) => part.trim())
-      .filter(Boolean);
+  // An empty list is allowed everywhere and denies every browser origin. The
+  // API serves native clients, which send no Origin (TECHNICAL_DECISIONS.md).
   const origins = split(value.CORS_ORIGINS);
   if (
     origins.some((origin) => {
@@ -50,13 +87,15 @@ export function readConfig(environment: Record<string, string | undefined>) {
       } catch {
         return true;
       }
-    }) ||
-    (value.NODE_ENV === "production" && origins.length === 0)
+    })
   ) {
-    throw new Error(
-      "Configure explicit allowed CORS origins (HTTPS in production)."
-    );
+    throw new Error("Configure exact CORS origins (HTTPS in production).");
   }
+  const trustProxy = parseTrustProxy(value.TRUST_PROXY);
+  if (trustProxy === undefined)
+    throw new Error(
+      "Invalid TRUST_PROXY. Use false, or trusted proxy addresses, CIDR ranges or loopback/linklocal/uniquelocal."
+    );
   const googleAudiences = split(value.GOOGLE_CLIENT_IDS);
   const googlePresenters = split(value.GOOGLE_PRESENTER_IDS);
   // Google is the only sign-in method. Android ID tokens always carry azp, so
@@ -81,7 +120,8 @@ export function readConfig(environment: Record<string, string | undefined>) {
     sessionIdleMs: value.SESSION_IDLE_DAYS * 86_400_000,
     googleAudiences,
     googlePresenters,
-    origins
+    origins,
+    trustProxy
   };
 }
 

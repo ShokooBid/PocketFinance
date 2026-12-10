@@ -70,7 +70,17 @@ documents the executed ownership/currency tests and outstanding device checks.
   storage/restoration and device behavior remain Issues #11/#21/#22. Future finance
   routes must still prove owner scoping per endpoint; authentication alone is not
   authorization for a client-supplied resource ID.
-- Rate limiting is currently process-local and per IP; since #161 the Google
-  sign-in routes rely on it alone (there is no per-account limiter).
-  Deploying multiple API workers requires a shared limiter. Proxy trust defaults
-  off; configure trusted ingress deliberately before deploying behind a proxy.
+- Rate limiting is process-local and per client IP: 60 requests a minute
+  globally, and 10 a minute on each Google sign-in route, which replaces the
+  global limit there (#156). Since #161 the sign-in routes have no other limit
+  (there is no per-account limiter). Deploying multiple API workers requires a
+  shared limiter (accepted risk while there is one instance).
+- Proxy trust defaults off (`TRUST_PROXY` empty), so `X-Forwarded-For` is
+  ignored. Behind a reverse proxy, set `TRUST_PROXY` to the proxy's own address
+  range so each client gets its own bucket (#156). Only address-based trust is
+  accepted: `true` and hop counts are refused, because they would let a client
+  choose the IP the limiter sees. Trust the narrowest range observed for the
+  host's proxy.
+- CORS: the API serves native clients, which send no `Origin`, so an empty
+  `CORS_ORIGINS` is allowed in production and denies every browser origin. CORS
+  is not an authentication control; bearer sessions protect the data.

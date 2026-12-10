@@ -14,7 +14,11 @@ import {
   currencyExponents,
   type Currency
 } from "../../src/transaction-data";
-import { testConfig, testAccount } from "../../../api/tests/fixtures.js";
+import {
+  testConfig,
+  testAccount,
+  testRateLimits
+} from "../../../api/tests/fixtures.js";
 import { disposableDatabase } from "../../../api/tests/support/disposable.js";
 import { createSessionController } from "../../src/auth/session-controller";
 import { createTransport, type FetchRequest } from "../../src/auth/transport";
@@ -107,7 +111,7 @@ beforeAll(async () => {
   );
   app = await buildApp(config, auth, {
     logger: false,
-    rateLimitMax: 10000,
+    ...testRateLimits,
     categories: createCategoryService(db),
     transactions: createTransactionService(db),
     dashboard: createDashboardService(db)

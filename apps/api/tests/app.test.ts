@@ -126,14 +126,20 @@ describe("Fastify foundation", () => {
       "https://app.example.invalid"
     );
   });
-  it("rate limits sign-in attempts per IP", async () => {
+  it("rate limits sign-in routes per IP with their own budget instead of the global one", async () => {
     const googleLogin = vi.fn(async () => {
       throw invalidCredentials();
     });
-    const app = await setup({ googleLogin } as unknown as AuthService, {
-      logger: false,
-      rateLimitMax: 3
-    });
+    const challenge = vi.fn(() => ({
+      nonce: syntheticNonce,
+      expiresAt: new Date(0).toISOString()
+    }));
+    // A global budget of 1 would block the second request; sign-in routes
+    // use the sign-in budget instead.
+    const app = await setup(
+      { googleLogin, challenge } as unknown as AuthService,
+      { logger: false, rateLimitMax: 1, signInRateLimitMax: 3 }
+    );
     for (let i = 0; i < 4; i++) {
       const response = await app.inject({
         method: "POST",
@@ -143,6 +149,17 @@ describe("Fastify foundation", () => {
       expect(response.statusCode).toBe(i < 3 ? 401 : 429);
     }
     expect(googleLogin).toHaveBeenCalledTimes(3);
+    // The challenge route keeps its own counter.
+    for (let i = 0; i < 4; i++)
+      expect(
+        (
+          await app.inject({
+            method: "POST",
+            url: "/v1/auth/google/challenges"
+          })
+        ).statusCode
+      ).toBe(i < 3 ? 201 : 429);
+    expect(challenge).toHaveBeenCalledTimes(3);
     const other = await app.inject({
       method: "POST",
       url: "/v1/auth/google",
@@ -158,6 +175,59 @@ describe("Fastify foundation", () => {
     const response = await limited.inject("/health");
     expect(response.statusCode).toBe(429);
     expect(response.json().error.code).toBe("RATE_LIMITED");
+  });
+  it("ignores X-Forwarded-For unless the connecting peer is a trusted proxy", async () => {
+    const proxy = "10.0.0.9";
+    const health = (
+      app: Awaited<ReturnType<typeof setup>>,
+      peer: string,
+      forwarded: string
+    ) =>
+      app
+        .inject({
+          url: "/health",
+          remoteAddress: peer,
+          headers: { "x-forwarded-for": forwarded }
+        })
+        .then((response) => response.statusCode);
+    const limits = { logger: false, rateLimitMax: 1 } as const;
+
+    // Default: every client behind the proxy shares the proxy's bucket.
+    const untrusting = await setup({} as AuthService, limits);
+    expect(await health(untrusting, proxy, "203.0.113.5")).toBe(200);
+    expect(await health(untrusting, proxy, "198.51.100.7")).toBe(429);
+
+    const trusting = await setup({} as AuthService, limits, {
+      ...testConfig(),
+      trustProxy: ["10.0.0.0/8"]
+    });
+    // Two clients behind the trusted proxy get separate buckets.
+    expect(await health(trusting, proxy, "203.0.113.5")).toBe(200);
+    expect(await health(trusting, proxy, "198.51.100.7")).toBe(200);
+    // A spoofed leftmost entry doesn't change the key: the proxy appended the
+    // real client IP on the right.
+    expect(await health(trusting, proxy, "192.0.2.1, 203.0.113.5")).toBe(429);
+    // A direct, untrusted peer can't choose its IP with the header.
+    expect(await health(trusting, "198.51.100.99", "192.0.2.50")).toBe(200);
+    expect(await health(trusting, "198.51.100.99", "192.0.2.51")).toBe(429);
+  });
+  it("denies every browser origin when the CORS allowlist is empty", async () => {
+    const app = await setup(
+      {} as AuthService,
+      { logger: false },
+      {
+        ...testConfig(),
+        origins: []
+      }
+    );
+    const fromBrowser = await app.inject({
+      url: "/health",
+      headers: { origin: "https://app.example.invalid" }
+    });
+    expect(fromBrowser.statusCode).toBe(403);
+    expect(fromBrowser.json().error.code).toBe("ORIGIN_DENIED");
+    // Native clients send no Origin header.
+    expect((await app.inject("/health")).statusCode).toBe(200);
   });
   it("generates OpenAPI from implemented Zod route contracts", async () => {
     const app = await setup();
@@ -355,18 +425,69 @@ describe("Fastify foundation", () => {
     const env = {
       DATABASE_URL: "postgresql://unused:unused@localhost/unused",
       ACCESS_TOKEN_SECRET: "A".repeat(43),
-      NODE_ENV: "production"
+      NODE_ENV: "production",
+      GOOGLE_CLIENT_IDS: "synthetic-web-client",
+      GOOGLE_PRESENTER_IDS: "synthetic-native-client"
     };
-    expect(() => readConfig(env)).toThrow("CORS");
-    expect(() => readConfig({ ...env, CORS_ORIGINS: "*" })).toThrow("CORS");
-    const cors = { ...env, CORS_ORIGINS: "https://app.example.invalid" };
+    expect(readConfig(env).challengeSeconds).toBe(300);
+    for (const origins of [
+      "*",
+      "http://app.example.invalid",
+      "https://app.example.invalid/path"
+    ])
+      expect(() => readConfig({ ...env, CORS_ORIGINS: origins })).toThrow(
+        "CORS"
+      );
     expect(
-      readConfig({
-        ...cors,
-        GOOGLE_CLIENT_IDS: "synthetic-web-client",
-        GOOGLE_PRESENTER_IDS: "synthetic-native-client"
-      }).challengeSeconds
-    ).toBe(300);
+      readConfig({ ...env, CORS_ORIGINS: "https://app.example.invalid" })
+        .origins
+    ).toEqual(["https://app.example.invalid"]);
+  });
+  it("allows an empty CORS allowlist in production, which serves only native clients", () => {
+    const config = readConfig({
+      DATABASE_URL: "postgresql://unused:unused@localhost/unused",
+      ACCESS_TOKEN_SECRET: "A".repeat(43),
+      NODE_ENV: "production",
+      GOOGLE_CLIENT_IDS: "synthetic-web-client",
+      GOOGLE_PRESENTER_IDS: "synthetic-native-client"
+    });
+    expect(config.origins).toEqual([]);
+  });
+  it("trusts proxies only by address and refuses true, hop counts and catch-all ranges", () => {
+    const env = {
+      DATABASE_URL: "postgresql://unused:unused@localhost/unused",
+      ACCESS_TOKEN_SECRET: "A".repeat(43)
+    };
+    const trustProxy = (value?: string) =>
+      readConfig(value === undefined ? env : { ...env, TRUST_PROXY: value })
+        .trustProxy;
+    expect(trustProxy()).toBe(false);
+    expect(trustProxy("")).toBe(false);
+    expect(trustProxy("false")).toBe(false);
+    expect(trustProxy("10.0.0.0/8, 2001:db8::/32 ,203.0.113.7")).toEqual([
+      "10.0.0.0/8",
+      "2001:db8::/32",
+      "203.0.113.7"
+    ]);
+    expect(trustProxy("uniquelocal,loopback")).toEqual([
+      "uniquelocal",
+      "loopback"
+    ]);
+    for (const value of [
+      "true",
+      "1",
+      "0",
+      "10.0.0.0/0",
+      "::/0",
+      "10.0.0.0/33",
+      "10.0.0.0/8/1",
+      "10.0.0.0/x",
+      "private-proxy-value",
+      ","
+    ])
+      expect(() => trustProxy(value)).toThrow(
+        /^Invalid TRUST_PROXY\. Use false, or trusted proxy addresses, CIDR ranges or loopback\/linklocal\/uniquelocal\.$/
+      );
   });
   it("requires both Google client ID lists in production only", () => {
     const env = {

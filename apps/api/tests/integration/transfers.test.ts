@@ -11,7 +11,7 @@ import {
   transferSchema,
   type TransferCreate
 } from "../../src/transfers/contracts.js";
-import { testConfig } from "../fixtures.js";
+import { testConfig, testRateLimits } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
 import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
@@ -36,7 +36,7 @@ beforeAll(async () => {
     auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
-    rateLimitMax: 10000,
+    ...testRateLimits,
     accounts,
     preferences,
     transfers,

@@ -8,7 +8,7 @@ import { createTransactionService } from "../../src/transactions/service.js";
 import { createTransferService } from "../../src/transfers/service.js";
 import { createAccountService } from "../../src/accounts/service.js";
 import { createDashboardService } from "../../src/dashboard/service.js";
-import { testAccount, testConfig } from "../fixtures.js";
+import { testAccount, testConfig, testRateLimits } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
 import { fakeGoogle, googleSignIn } from "../support/google-session.js";
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
   const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
-    rateLimitMax: 10000,
+    ...testRateLimits,
     history
   });
 });

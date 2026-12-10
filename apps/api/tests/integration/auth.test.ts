@@ -5,7 +5,7 @@ import { buildApp } from "../../src/app.js";
 import { signNonce, tokenHash } from "../../src/auth/crypto.js";
 import { googleVerifier } from "../../src/auth/google.js";
 import { createAuthService } from "../../src/auth/service.js";
-import { testConfig } from "../fixtures.js";
+import { testConfig, testRateLimits } from "../fixtures.js";
 import { disposableDatabase } from "../support/disposable.js";
 
 const database = disposableDatabase();
@@ -31,7 +31,10 @@ beforeAll(async () => {
     ),
     () => now
   );
-  app = await buildApp(config, auth, { logger: false, rateLimitMax: 10000 });
+  app = await buildApp(config, auth, {
+    logger: false,
+    ...testRateLimits
+  });
 });
 afterAll(async () => {
   try {

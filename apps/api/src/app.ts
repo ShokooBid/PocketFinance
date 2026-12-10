@@ -33,12 +33,19 @@ import type { TransferService } from "./transfers/service.js";
 import type { HistoryService } from "./history/service.js";
 import { registerHistoryRoutes } from "./history/routes.js";
 
+// Requests per minute per client IP. Sign-in routes get their own, stricter
+// budget in place of the global one: since #161 nothing else limits them.
+const rateLimitWindow = "1 minute";
+const defaultRateLimitMax = 60;
+const defaultSignInRateLimitMax = 10;
+
 export async function buildApp(
   config: Config,
   auth: AuthService,
   options: {
     logger?: FastifyServerOptions["logger"];
     rateLimitMax?: number;
+    signInRateLimitMax?: number;
     categories?: CategoryService;
     transactions?: TransactionService;
     dashboard?: DashboardService;
@@ -95,7 +102,9 @@ export async function buildApp(
     requestIdHeader: false,
     genReqId: () => randomUUID(),
     bodyLimit: 32768,
-    trustProxy: false
+    // false (default) ignores X-Forwarded-For. Behind a proxy, TRUST_PROXY
+    // decides which entry is the client's IP (config.ts).
+    trustProxy: config.trustProxy
   });
   app.setValidatorCompiler(validatorCompiler);
   app.setSerializerCompiler(serializerCompiler);
@@ -199,9 +208,11 @@ export async function buildApp(
   });
   await app.register(rateLimit, {
     global: true,
-    max: options.rateLimitMax ?? 60,
-    timeWindow: "1 minute",
-    cache: 10000
+    max: options.rateLimitMax ?? defaultRateLimitMax,
+    timeWindow: rateLimitWindow,
+    cache: 10000,
+    // The plugin's default too, stated because it depends on trustProxy.
+    keyGenerator: (request) => request.ip
   });
   await app.register(swagger, {
     openapi: {
@@ -226,7 +237,10 @@ export async function buildApp(
     },
     async () => ({ status: "ok" as const })
   );
-  registerAuthRoutes(app, auth);
+  registerAuthRoutes(app, auth, {
+    max: options.signInRateLimitMax ?? defaultSignInRateLimitMax,
+    timeWindow: rateLimitWindow
+  });
   if (options.categories) registerCategoryRoutes(app, options.categories);
   if (options.transactions)
     registerTransactionRoutes(app, options.transactions);

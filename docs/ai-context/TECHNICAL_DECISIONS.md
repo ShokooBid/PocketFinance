@@ -80,8 +80,21 @@ change needs an issue and a doc update, as
 - **Logging is allowlist-only and errors are generic.** Detailed diagnostics
   appear in development only. Source: DEVELOPMENT.md "Backend errors while
   testing with Expo".
-- **Rate limiting is process-local.** Running multiple instances will need a
-  shared store. Source: threat-model.md.
+- **Rate limiting is process-local and per client IP (#156).** 60 requests a
+  minute globally; each Google sign-in route has a stricter 10 a minute in
+  place of the global limit. Running multiple instances will need a shared
+  store. Source: threat-model.md.
+- **Proxies are trusted only by address (#156, 2026-12-09).** `TRUST_PROXY` is
+  off by default, or a list of proxy addresses, CIDR ranges or proxy-addr's
+  private named ranges. `true` and hop counts are refused: `true` lets a client
+  pick its IP through `X-Forwarded-For`, and a hop count can't check the
+  connecting peer (Fastify 5 treats it as "trust nothing"). Source:
+  `apps/api/src/config.ts`.
+- **Empty CORS allowlist in production (#156, 2026-12-09).** The API serves only
+  native clients, which send no `Origin`, and the web build is demo-only with no
+  API calls. `CORS_ORIGINS` may be empty, which denies every browser origin.
+  Add an exact HTTPS origin when a hosted web client uses the API. Source:
+  `apps/api/src/config.ts`.
 
 ## Mobile and UX
 

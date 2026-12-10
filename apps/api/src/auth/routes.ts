@@ -50,9 +50,14 @@ const challengeResponse = z.object({
   expiresAt: z.iso.datetime()
 });
 
+// Per-IP request budget for the unauthenticated sign-in routes. app.ts owns
+// the numbers; this module only decides which routes it covers.
+export type SignInRateLimit = { max: number; timeWindow: string };
+
 export function registerAuthRoutes(
   instance: FastifyInstance,
-  auth: AuthService
+  auth: AuthService,
+  signInRateLimit: SignInRateLimit
 ) {
   const app = instance.withTypeProvider<ZodTypeProvider>();
   app.decorateRequest("principal", null);
@@ -64,14 +69,17 @@ export function registerAuthRoutes(
     request.principal = await auth.authenticate(match[1]);
   });
 
-  // Google is the only sign-in method; these routes rely on the global per-IP
-  // limiter registered in app.ts.
+  // Google is the only sign-in method and there is no per-account limiter, so
+  // both sign-in routes replace the global per-IP limit with the stricter
+  // sign-in budget. Each route keeps its own counter.
+  const signInLimit = { rateLimit: signInRateLimit };
   const schema = { tags: ["Authentication"], response: errors };
   const secured = { ...schema, security: [{ bearerAuth: [] }] };
 
   app.post(
     "/v1/auth/google/challenges",
     {
+      config: signInLimit,
       schema: {
         ...schema,
         response: { ...errors, 201: challengeResponse }
@@ -82,6 +90,7 @@ export function registerAuthRoutes(
   app.post(
     "/v1/auth/google",
     {
+      config: signInLimit,
       schema: {
         ...schema,
         body: googleInput,

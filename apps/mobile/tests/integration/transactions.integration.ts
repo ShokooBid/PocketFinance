@@ -12,7 +12,7 @@ import {
   fakeGoogle,
   googleSignIn
 } from "../../../api/tests/support/google-session.js";
-import { testConfig } from "../../../api/tests/fixtures.js";
+import { testConfig, testRateLimits } from "../../../api/tests/fixtures.js";
 import { createApiTransactionSource } from "../../src/transaction-api";
 import { createApiTransferSource } from "../../src/transfer-data";
 import { createApiAccountSource } from "../../src/account-data";
@@ -31,7 +31,7 @@ beforeAll(async () => {
   const auth = await createAuthService(db, config, fakeGoogle);
   app = await buildApp(config, auth, {
     logger: false,
-    rateLimitMax: 10000,
+    ...testRateLimits,
     transactions: createTransactionService(db),
     transfers: createTransferService(db),
     categories: createCategoryService(db),
